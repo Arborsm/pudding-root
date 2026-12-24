@@ -1,0 +1,37 @@
+#!/vendor/bin/sh
+# =============================================================================
+# Termux 启动自动执行块（写入 ~/.bashrc）
+#
+# 打开 Termux 即自动一键 root，无需点任何按钮。
+#
+#   - 环境变量守卫 _PUDDING_BLOCKED：同一 shell 进程内只执行一次
+#     （.profile 与 .bashrc 可能都被 source，靠它去重）
+#   - 每 boot 只真正干活一次：用 boot_id 标记文件
+#   - 失败不打标记，下次开窗口重试
+#   - 完整日志由 root.sh 写入 ~/pudding.log（每次覆盖，只保留最新）
+#   - PUDDING_SKIP=1 可跳过
+# =============================================================================
+# ---- pudding 一键 root：Termux 启动自动执行 ----
+if [ -z "${_PUDDING_BLOCKED:-}" ]; then
+    export _PUDDING_BLOCKED=1
+    if [ -n "${PS1:-}" ] && [ -z "${PUDDING_SKIP:-}" ] && [ -x "$HOME/.shortcuts/root.sh" ]; then
+        _pb_bid=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)
+        _pb_mark="$HOME/.pudding_auto_${_pb_bid:-unknown}"
+        if [ -f "$_pb_mark" ]; then
+            echo "[pudding] 本 boot 已完成过 root，跳过（设置 PUDDING_SKIP=1 可永久跳过）"
+        else
+            echo ""
+            echo "=== pudding 自动 root 开始 ==="
+            bash "$HOME/.shortcuts/root.sh"
+            _pb_rc=$?
+            if [ "$_pb_rc" = 0 ]; then
+                : > "$_pb_mark" 2>/dev/null
+            fi
+            echo ""
+            echo "=== pudding 自动 root 结束（rc=$_pb_rc）==="
+            echo "    完整日志: $HOME/pudding.log"
+            echo ""
+        fi
+        unset _pb_bid _pb_mark _pb_rc
+    fi
+fi
