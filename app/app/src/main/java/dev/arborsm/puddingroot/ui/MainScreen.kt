@@ -435,8 +435,9 @@ private fun HomeTab(
     )
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val compact = maxHeight < 520.dp
-        val veryCompact = maxHeight < 400.dp
+        // 全尺寸主屏需要约 630dp 才能轻松放下 228dp 圆钮 + 提示条 + 底部三格；小窗/分屏自动进紧凑模式
+        val compact = maxHeight < 630.dp
+        val veryCompact = maxHeight < 460.dp
 
         Column(
             Modifier
@@ -503,13 +504,13 @@ private fun HomeTab(
                 )
             }
 
-            // 居中核心陶瓷球体区（小屏/分屏自动缩放尺寸，避免把下方文字挤成细线）
+            // 居中核心陶瓷球体区：始终启用 verticalScroll 兜底，任何窗口高度/字体缩放下都不会把底部按钮压扁成一条线
             val centerScroll = rememberScrollState()
             Column(
                 Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .then(if (compact) Modifier.verticalScroll(centerScroll) else Modifier),
+                    .verticalScroll(centerScroll),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
@@ -1185,6 +1186,7 @@ private fun InlineChipAction(
 ) {
     Surface(
         modifier = Modifier
+            .heightIn(min = 34.dp)
             .clip(CircleShape)
             .clickable(role = Role.Button, onClick = onClick),
         shape = CircleShape,
