@@ -231,31 +231,6 @@ fun MainScreen(
         )
     }
 
-    // 非首次安装下：重新获取临时 root 成功后自动弹出软重启对话框
-    if (state.showSoftRebootPrompt) {
-        AlertDialog(
-            onDismissRequest = { vm.dismissSoftRebootPrompt() },
-            title = { Text("临时 Root 已生效") },
-            text = {
-                Text(
-                    "检测到为非首次安装环境，建议立即执行一次软重启，让系统框架与已装模块重新加载生效。\n\n软重启仅重启系统框架，不会丢失本次 Root 权限。",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
-                        vm.softReboot()
-                    },
-                ) { Text("立即软重启") }
-            },
-            dismissButton = {
-                TextButton(onClick = { vm.dismissSoftRebootPrompt() }) { Text("稍后") }
-            },
-        )
-    }
-
     // 手动点击「软重启」按钮时的二次确认框
     if (showSoftRebootConfirm) {
         AlertDialog(
@@ -1594,14 +1569,6 @@ private fun SettingsTab(
                 subtitle = "防止加载内核模块期间息屏中断",
                 checked = state.keepScreenOn,
                 onCheckedChange = { vm.setKeepScreenOn(it) },
-            )
-            SettingsDivider()
-            SettingsSwitchRow(
-                icon = PuddingIcon.Refresh,
-                title = "获取 Root 后提示软重启",
-                subtitle = "非首次安装拿回权限后弹出软重启对话框",
-                checked = state.promptSoftReboot,
-                onCheckedChange = { vm.setPromptSoftReboot(it) },
             )
             SettingsDivider()
             SettingsSwitchRow(

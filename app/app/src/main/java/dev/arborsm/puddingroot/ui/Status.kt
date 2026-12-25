@@ -10,8 +10,11 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Process
+import android.os.SystemClock
 import android.provider.Settings
 import androidx.core.app.NotificationManagerCompat
+import java.io.File
+import kotlin.math.abs
 
 /** 本机当前状态。全部来自普通 app 能读到的公开信息。 */
 data class DeviceState(
@@ -60,10 +63,36 @@ object Status {
     /** 用于 ContentObserver 实时监听无线调试开关变化（分屏或快捷开关场景）。 */
     val ADB_WIFI_URI: Uri = Settings.Global.getUriFor(KEY_ADB_WIFI)
 
-    /** 本次开机的序号；用来丢弃上一次开机留下的运行结果。 */
-    fun bootCount(context: Context): Int = runCatching {
-        Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT)
-    }.getOrDefault(-1)
+    /**
+     * 当前内核启动标识：用于判断两次打开 App 是否仍在同一次内核开机内。
+     *
+     * Android 的 `Settings.Global.BOOT_COUNT` 在软重启（`ctl.restart zygote`）时也会 +1，
+     * 会导致软重启后误判为整机重启而清空已生效状态。
+     * 这里优先读 `/proc/sys/kernel/random/boot_id`（仅整机重启才变化）；若受 SELinux 限制读不到，
+     * 则使用内核 `CLOCK_BOOTTIME`（`SystemClock.elapsedRealtime`）与推算的内核开机时间戳联合判断。
+     */
+    data class KernelBootToken(
+        val bootId: String?,
+        val elapsedMs: Long,
+        val bootEpochMs: Long,
+    ) {
+        fun isSameKernelBoot(other: KernelBootToken): Boolean {
+            if (!bootId.isNullOrBlank() && !other.bootId.isNullOrBlank()) {
+                return bootId == other.bootId
+            }
+            if (other.elapsedMs < elapsedMs) return false
+            return abs(other.bootEpochMs - bootEpochMs) < 15_000L
+        }
+    }
+
+    fun kernelBootToken(): KernelBootToken {
+        val bootId = runCatching {
+            File("/proc/sys/kernel/random/boot_id").readText().trim().takeIf { it.isNotEmpty() }
+        }.getOrNull()
+        val elapsed = SystemClock.elapsedRealtime()
+        val epoch = System.currentTimeMillis() - elapsed
+        return KernelBootToken(bootId = bootId, elapsedMs = elapsed, bootEpochMs = epoch)
+    }
 
     fun read(context: Context): DeviceState {
         val wifi = Settings.Global.getInt(context.contentResolver, KEY_ADB_WIFI, 0) == 1
