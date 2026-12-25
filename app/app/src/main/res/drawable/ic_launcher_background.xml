@@ -5,45 +5,19 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- 温润香草奶油布丁底 -->
+    <!-- 珍珠白陶瓷背景层（与 A2 雕塑折带 P 前景边缘无缝衔接） -->
     <path android:pathData="M0,0 L108,0 L108,108 L0,108 Z">
         <aapt:attr name="android:fillColor">
             <gradient
-                android:endX="54"
-                android:endY="90"
-                android:startX="54"
-                android:startY="18"
+                android:endX="108"
+                android:endY="108"
+                android:startX="0"
+                android:startY="0"
                 android:type="linear">
-                <item android:color="#FFFFFBEB" android:offset="0.0" />
-                <item android:color="#FFFDE68A" android:offset="1.0" />
+                <item android:color="#FFFFFFFF" android:offset="0.0" />
+                <item android:color="#FFF4F6FA" android:offset="0.6" />
+                <item android:color="#FFEAEEF5" android:offset="1.0" />
             </gradient>
         </aapt:attr>
     </path>
-
-    <!-- 焦糖顶盖柔和投影 -->
-    <path
-        android:fillColor="#2492400E"
-        android:pathData="M0,0 L108,0 L108,43 C98,48 89,47 81,42 C73,37.5 67,48 58,48 C49,48 44,38.5 35,43 C26,47.5 18,47 0,42 Z" />
-
-    <!-- 焦糖波浪顶盖 -->
-    <path android:pathData="M0,0 L108,0 L108,41 C98,46 89,45 81,40 C73,35.5 67,46 58,46 C49,46 44,36.5 35,41 C26,45.5 18,45 0,40 Z">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:endX="90"
-                android:endY="46"
-                android:startX="18"
-                android:startY="18"
-                android:type="linear">
-                <item android:color="#FF78350F" android:offset="0.0" />
-                <item android:color="#FFC2410C" android:offset="1.0" />
-            </gradient>
-        </aapt:attr>
-    </path>
-
-    <!-- 顶盖温润高光 -->
-    <path
-        android:pathData="M28,27 C39,23.5 53,23 66,24.5"
-        android:strokeColor="#47FFFFFF"
-        android:strokeLineCap="round"
-        android:strokeWidth="2.6" />
 </vector>
