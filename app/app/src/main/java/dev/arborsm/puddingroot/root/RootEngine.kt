@@ -20,7 +20,7 @@ import java.io.IOException
 class RootEngine(context: Context) {
     sealed class Step {
         data class Connecting(val port: Int?) : Step()
-        data class Deploying(val name: String, val skipped: Boolean) : Step()
+        data class Deploying(val name: String, val skipped: Boolean, val index: Int, val total: Int) : Step()
         data class Running(val line: String) : Step()
     }
 
@@ -74,7 +74,9 @@ class RootEngine(context: Context) {
                 try {
                     // ShellSession 没有需要释放的资源：每条命令的流在内部已关闭
                     val shell = ShellSession(adb)
-                    AssetDeployer(assets, shell).deploy { p -> onStep(Step.Deploying(p.name, p.skipped)) }
+                    AssetDeployer(assets, shell).deploy { p ->
+                        onStep(Step.Deploying(p.name, p.skipped, p.index, p.total))
+                    }
                     runScript(shell, onStep)
                 } catch (e: AdbUnpaired) {
                     android.util.Log.e(TAG, "unpaired", e)
@@ -124,6 +126,10 @@ class RootEngine(context: Context) {
             Outcome.Reason.TIMEOUT -> "连接超时"
             Outcome.Reason.IO -> "连接失败"
         }
+
+        /** 是否需要重启手机才能再次安全运行（本 boot 已 plant 或出现 PARKED）。 */
+        fun needsReboot(rc: Int, lines: List<String>): Boolean =
+            rc == 2 || rc == 4 || lines.any { it.contains("PARKED") }
 
         /** 退出码含义与 README 的「退出码」一节保持一致。 */
         fun hintFor(rc: Int, lines: List<String>): String = when (rc) {

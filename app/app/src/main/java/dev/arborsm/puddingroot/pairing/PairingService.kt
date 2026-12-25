@@ -18,8 +18,24 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+/** 配对服务的实时进度，供界面直接观察，避免定时轮询与静默失败。 */
+sealed interface PairingStatus {
+    data object Idle : PairingStatus
+    data object Searching : PairingStatus
+    data class PortFound(val port: Int) : PairingStatus
+    data object Working : PairingStatus
+    data object Succeeded : PairingStatus
+    data class Failed(val message: String) : PairingStatus
+
+    val active: Boolean
+        get() = this is Searching || this is PortFound || this is Working
+}
 
 /**
  * 通过通知栏完成 adb 配对。
@@ -69,6 +85,7 @@ class PairingService : Service() {
                 }
             }
             ACTION_STOP -> {
+                _status.value = PairingStatus.Idle
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
                 return START_NOT_STICKY
@@ -79,22 +96,27 @@ class PairingService : Service() {
     }
 
     private fun startSearch() {
+        _status.value = PairingStatus.Searching
         startForegroundWithType(waitingNotification())
         scope.launch {
             val port = withContext(Dispatchers.IO) {
                 PortDiscovery.awaitPairingPort(this@PairingService, WAIT_MS)
             }
             if (port == null) {
-                postThenStop(getString(R.string.pair_timeout))
+                val msg = getString(R.string.pair_timeout)
+                _status.value = PairingStatus.Failed(msg)
+                postThenStop(msg)
             } else {
                 // 配对端口已出现。前台服务的通知只能由服务本身更新：用普通通知接口重发同一条，
                 // 系统不会替换前台服务的通知，输入框就出不来。
+                _status.value = PairingStatus.PortFound(port)
                 startForegroundWithType(inputNotification(port))
             }
         }
     }
 
     private fun pair(code: String, port: Int) {
+        _status.value = PairingStatus.Working
         startForegroundWithType(workingNotification())
         scope.launch {
             val ok = withContext(Dispatchers.IO) {
@@ -102,6 +124,9 @@ class PairingService : Service() {
             }
             if (ok) {
                 PairingState.markPaired(applicationContext)
+                _status.value = PairingStatus.Succeeded
+            } else {
+                _status.value = PairingStatus.Failed(getString(R.string.pair_fail))
             }
             postThenStop(getString(if (ok) R.string.pair_ok else R.string.pair_fail))
         }
@@ -188,6 +213,9 @@ class PairingService : Service() {
             .build()
 
     override fun onDestroy() {
+        if (_status.value.active) {
+            _status.value = PairingStatus.Idle
+        }
         scope.cancel()
         super.onDestroy()
     }
@@ -204,6 +232,15 @@ class PairingService : Service() {
         private const val WAIT_MS = 120_000L
         private const val RESULT_DISMISS_MS = 8_000L
 
+        private val _status = MutableStateFlow<PairingStatus>(PairingStatus.Idle)
+        val status: StateFlow<PairingStatus> = _status.asStateFlow()
+
+        fun clearResult() {
+            if (!_status.value.active) {
+                _status.value = PairingStatus.Idle
+            }
+        }
+
         fun isRunning(context: Context): Boolean = runCatching {
             val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
                 ?: return false
@@ -211,15 +248,23 @@ class PairingService : Service() {
         }.getOrDefault(false)
 
         fun start(context: Context) {
-            context.startForegroundService(
-                Intent(context, PairingService::class.java).setAction(Intent.ACTION_MAIN),
-            )
+            _status.value = PairingStatus.Searching
+            runCatching {
+                context.startForegroundService(
+                    Intent(context, PairingService::class.java).setAction(Intent.ACTION_MAIN),
+                )
+            }.onFailure {
+                _status.value = PairingStatus.Failed("无法启动配对服务：${it.message ?: it.javaClass.simpleName}")
+            }
         }
 
         fun stop(context: Context) {
-            context.startService(
-                Intent(context, PairingService::class.java).setAction(ACTION_STOP),
-            )
+            _status.value = PairingStatus.Idle
+            runCatching {
+                context.startService(
+                    Intent(context, PairingService::class.java).setAction(ACTION_STOP),
+                )
+            }
         }
     }
 }

@@ -26,12 +26,12 @@ object ManagerRelease {
 
     private class Asset(val version: String, val url: String, val sha256: String?)
 
-    /** 下载并校验最新管理器 APK，返回缓存目录里的文件。 */
+    /** 下载并校验最新管理器 APK，返回缓存目录里的文件。[onProgress] 接收阶段文案与可选进度（0..1）。 */
     @Throws(IOException::class)
-    fun download(context: Context, onPhase: (String) -> Unit): File {
-        onPhase("获取最新发行版")
+    fun download(context: Context, onProgress: (phase: String, progress: Float?) -> Unit): File {
+        onProgress("获取最新发行版", null)
         val asset = latest()
-        onPhase("下载 KernelSU ${asset.version}")
+        onProgress("下载 KernelSU ${asset.version}", 0f)
         val base = "KernelSU-${asset.version}.apk"
         val target = File(context.cacheDir, base)
         val part = File(context.cacheDir, "$base.part")
@@ -54,15 +54,16 @@ object ManagerRelease {
                         digest.update(buf, 0, n)
                         output.write(buf, 0, n)
                         if (total > 0) {
-                            val percent = (read * 100 / total).toInt()
+                            val percent = (read * 100 / total).toInt().coerceIn(0, 100)
                             if (percent != lastPercent) {
                                 lastPercent = percent
-                                onPhase("下载 KernelSU ${asset.version}（$percent%）")
+                                onProgress("下载 KernelSU ${asset.version}（$percent%）", percent / 100f)
                             }
                         }
                     }
                 }
             }
+            onProgress("校验安装包", 1f)
             val actual = digest.digest().joinToString("") { "%02x".format(it) }
             if (asset.sha256 != null && actual != asset.sha256) throw IOException("下载内容校验失败")
         } finally {

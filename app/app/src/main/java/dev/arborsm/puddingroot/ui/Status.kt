@@ -3,6 +3,7 @@ package dev.arborsm.puddingroot.ui
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 
@@ -12,6 +13,8 @@ data class DeviceState(
     val wirelessDebuggingEnabled: Boolean,
     /** KernelSU 管理器是否已安装。 */
     val managerInstalled: Boolean,
+    /** 已安装的管理器版本名（未安装或读不到时为 null）。 */
+    val managerVersion: String?,
     val androidVersion: String,
 )
 
@@ -21,6 +24,9 @@ object Status {
     /** adb_wifi_enabled 不在公开常量里，按字符串读；读不到当作未开启。 */
     private const val KEY_ADB_WIFI = "adb_wifi_enabled"
 
+    /** 用于 ContentObserver 实时监听无线调试开关变化（分屏或快捷开关场景）。 */
+    val ADB_WIFI_URI: Uri = Settings.Global.getUriFor(KEY_ADB_WIFI)
+
     /** 本次开机的序号；用来丢弃上一次开机留下的运行结果。 */
     fun bootCount(context: Context): Int = runCatching {
         Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT)
@@ -28,13 +34,17 @@ object Status {
 
     fun read(context: Context): DeviceState {
         val wifi = Settings.Global.getInt(context.contentResolver, KEY_ADB_WIFI, 0) == 1
-        val manager = try {
+        val managerInfo = try {
             context.packageManager.getPackageInfo(MANAGER_PACKAGE, 0)
-            true
         } catch (e: PackageManager.NameNotFoundException) {
-            false
+            null
         }
-        return DeviceState(wifi, manager, "Android ${Build.VERSION.RELEASE}")
+        return DeviceState(
+            wirelessDebuggingEnabled = wifi,
+            managerInstalled = managerInfo != null,
+            managerVersion = managerInfo?.versionName?.takeIf { it.isNotBlank() },
+            androidVersion = "Android ${Build.VERSION.RELEASE}",
+        )
     }
 
     /**
@@ -50,9 +60,14 @@ object Status {
             .putExtra(":settings:fragment_args_key", "toggle_adb_wireless"),
     )
 
+    /** 打开已安装的 KernelSU 管理器。 */
+    fun openManager(context: Context): Boolean {
+        val intent = context.packageManager.getLaunchIntentForPackage(MANAGER_PACKAGE) ?: return false
+        return start(context, intent)
+    }
+
     private fun start(context: Context, intent: Intent): Boolean = runCatching {
         context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         true
     }.getOrElse { false }
-
 }

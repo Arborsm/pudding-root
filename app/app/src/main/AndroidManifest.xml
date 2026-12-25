@@ -13,6 +13,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <!-- 查询 KernelSU 管理器是否已安装 -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+    <!-- 安装 KernelSU 管理器或应用自更新 APK -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!--
       下面三条由依赖库的清单带进来，本应用用不到（本应用只通过无线调试连本机，
       不读手机状态，也不读写外部存储），显式移除。

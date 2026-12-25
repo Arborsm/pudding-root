@@ -3,6 +3,9 @@ package dev.arborsm.puddingroot.ui
 import android.app.Application
 import android.content.Context
 import android.content.Intent
+import android.database.ContentObserver
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
@@ -13,7 +16,9 @@ import androidx.lifecycle.viewModelScope
 import dev.arborsm.puddingroot.manager.ManagerRelease
 import dev.arborsm.puddingroot.pairing.PairingService
 import dev.arborsm.puddingroot.pairing.PairingState
+import dev.arborsm.puddingroot.pairing.PairingStatus
 import dev.arborsm.puddingroot.root.RootEngine
+import dev.arborsm.puddingroot.update.AppUpdate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -23,73 +28,158 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import studio.pudding.ui.ThemeMode
 import java.io.File
 import java.io.IOException
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
-    /** 界面只有一个主按钮，当前该推进哪一步由这里决定。 */
+    /** 主页核心按钮的状态机：当前该推进哪一步由这里决定。 */
     enum class Stage { RUNNING, WIRELESS_OFF, PAIRING, PAIR_REQUIRED, MANAGER_REQUIRED, READY, DONE }
 
+    /** 应用自身更新检查状态。 */
+    sealed interface UpdateState {
+        data object Idle : UpdateState
+        data object Checking : UpdateState
+        data class UpToDate(val manual: Boolean) : UpdateState
+        data class Available(val release: AppUpdate.Release, val dismissedBanner: Boolean = false) : UpdateState
+        data class Downloading(val release: AppUpdate.Release, val phase: String, val progress: Float?) : UpdateState
+        data class Error(val message: String) : UpdateState
+    }
+
+    /** 从成功日志里提取的验收摘要，用于在主页展示关键指标。 */
+    data class VerificationSummary(
+        val lkmVersion: String? = null,
+        val selinux: String? = null,
+        val crowned: Boolean = false,
+    )
+
     data class UiState(
-        val device: DeviceState = DeviceState(false, false, ""),
+        val device: DeviceState = DeviceState(false, false, null, ""),
         /** 获取 root 的当前阶段，null 表示空闲。 */
         val phase: String? = null,
+        /** 确定的进度（0..1），如管理器下载或资源部署；null 表示不确定进度。 */
+        val progress: Float? = null,
+        /** 获取 root 过程中的实时已耗时（秒）。 */
+        val elapsedSeconds: Int = 0,
         val log: List<String> = emptyList(),
         val outcome: RootEngine.Outcome? = null,
-        /** 配对服务是否正在运行（等待端口，或等待用户在通知里输入配对码）。 */
-        val pairing: Boolean = false,
+        /** 配对服务实时状态。 */
+        val pairingStatus: PairingStatus = PairingStatus.Idle,
         /** 是否曾经配对成功过（仅用于提示，实际能否连接以运行结果为准）。 */
         val everPaired: Boolean = false,
         /** 是否允许本应用发通知。配对要在通知里输入配对码，所以这是前提。 */
         val notificationsAllowed: Boolean = true,
-        /** 下载/校验/拉起安装器时的阶段，null 表示空闲。 */
+        /** 下载/校验/拉起管理器安装器时的阶段，null 表示空闲。 */
         val managerPhase: String? = null,
         val message: String? = null,
+        /** 用户偏好设置。 */
+        val keepScreenOn: Boolean = true,
+        val autoOpenManager: Boolean = false,
+        val autoCheckUpdates: Boolean = true,
+        val themeMode: ThemeMode = ThemeMode.SYSTEM,
+        /** 应用自更新状态。 */
+        val updateState: UpdateState = UpdateState.Idle,
     ) {
+        val pairing: Boolean get() = pairingStatus.active
         val running: Boolean get() = phase != null
         val busy: Boolean get() = running || managerPhase != null
-        val stage: Stage get() = when {
-            busy -> Stage.RUNNING
-            pairing -> Stage.PAIRING
-            !device.wirelessDebuggingEnabled -> Stage.WIRELESS_OFF
-            !everPaired -> Stage.PAIR_REQUIRED
-            !device.managerInstalled -> Stage.MANAGER_REQUIRED
-            outcome is RootEngine.Outcome.Success -> Stage.DONE
-            else -> Stage.READY
-        }
+        val needsReboot: Boolean
+            get() = (outcome as? RootEngine.Outcome.ScriptFailed)
+                ?.let { RootEngine.needsReboot(it.rc, log) } == true
+        val verification: VerificationSummary?
+            get() = if (outcome is RootEngine.Outcome.Success) parseVerification(log) else null
+        val hasAvailableUpdate: Boolean
+            get() = updateState is UpdateState.Available
+        val stage: Stage
+            get() = when {
+                busy -> Stage.RUNNING
+                pairing -> Stage.PAIRING
+                !device.wirelessDebuggingEnabled -> Stage.WIRELESS_OFF
+                !everPaired -> Stage.PAIR_REQUIRED
+                !device.managerInstalled -> Stage.MANAGER_REQUIRED
+                outcome is RootEngine.Outcome.Success -> Stage.DONE
+                else -> Stage.READY
+            }
     }
 
     private val prefs = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
     private val engine = RootEngine(app)
     private val bootCount = Status.bootCount(app)
     private val savedThisBoot = prefs.getInt(KEY_LAST_BOOT, Int.MIN_VALUE) == bootCount
-    private var pairingWatch: Job? = null
+    private val savedLog = if (savedThisBoot) {
+        prefs.getString(KEY_LAST_LOG, null)?.split('\n')?.filter { it.isNotEmpty() }.orEmpty()
+    } else {
+        emptyList()
+    }
+
+    private val wifiObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
+        override fun onChange(selfChange: Boolean) {
+            refresh()
+        }
+    }
 
     private val _state = MutableStateFlow(
         UiState(
-            // 上一次的运行结果只在同一 boot 内显示：脚本每次开机都要重新跑，
-            // 重启后继续显示「已 root」会误导。应用被系统回收后恢复则仍有结果。
-            log = if (savedThisBoot) {
-                prefs.getString(KEY_LAST_LOG, null)?.split('\n')?.filter { it.isNotEmpty() }.orEmpty()
-            } else {
-                emptyList()
-            },
-            outcome = if (savedThisBoot) decodeOutcome(prefs.getString(KEY_LAST_OUTCOME, null)) else null,
+            log = savedLog,
+            outcome = if (savedThisBoot) decodeOutcome(prefs.getString(KEY_LAST_OUTCOME, null), savedLog) else null,
+            keepScreenOn = prefs.getBoolean(KEY_PREF_KEEP_SCREEN_ON, true),
+            autoOpenManager = prefs.getBoolean(KEY_PREF_AUTO_OPEN_MANAGER, false),
+            autoCheckUpdates = prefs.getBoolean(KEY_PREF_AUTO_CHECK_UPDATES, true),
+            themeMode = runCatching {
+                ThemeMode.valueOf(prefs.getString(KEY_PREF_THEME_MODE, ThemeMode.SYSTEM.name) ?: ThemeMode.SYSTEM.name)
+            }.getOrDefault(ThemeMode.SYSTEM),
         ),
     )
     val state: StateFlow<UiState> = _state.asStateFlow()
 
     init {
         refresh()
-        if (PairingService.isRunning(getApplication())) watchPairing()
+        runCatching {
+            app.contentResolver.registerContentObserver(Status.ADB_WIFI_URI, false, wifiObserver)
+        }
+        viewModelScope.launch {
+            PairingService.status.collect { status ->
+                _state.update { current ->
+                    when (status) {
+                        is PairingStatus.Succeeded -> current.copy(
+                            pairingStatus = status,
+                            everPaired = true,
+                            message = null,
+                        )
+                        is PairingStatus.Failed -> current.copy(
+                            pairingStatus = status,
+                            message = status.message,
+                        )
+                        else -> current.copy(pairingStatus = status)
+                    }
+                }
+                if (status is PairingStatus.Succeeded || status is PairingStatus.Failed) {
+                    refresh()
+                }
+            }
+        }
+        if (_state.value.autoCheckUpdates) {
+            checkAppUpdate(manual = false)
+        }
+    }
+
+    override fun onCleared() {
+        runCatching { getApplication<Application>().contentResolver.unregisterContentObserver(wifiObserver) }
+        super.onCleared()
     }
 
     fun refresh() {
         val ctx = getApplication<Application>()
-        _state.update {
-            it.copy(
+        val serviceActive = PairingService.isRunning(ctx)
+        _state.update { current ->
+            val resolvedPairing = if (serviceActive && !current.pairingStatus.active) {
+                PairingStatus.Searching
+            } else {
+                current.pairingStatus
+            }
+            current.copy(
                 device = Status.read(ctx),
-                pairing = PairingService.isRunning(ctx),
+                pairingStatus = resolvedPairing,
                 everPaired = PairingState.isPaired(ctx),
                 notificationsAllowed = NotificationManagerCompat.from(ctx).areNotificationsEnabled(),
             )
@@ -101,9 +191,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         when (_state.value.stage) {
             Stage.WIRELESS_OFF -> openDeveloperOptions()
             Stage.PAIR_REQUIRED -> startPairing()
-            Stage.MANAGER_REQUIRED -> installManager()
+            Stage.MANAGER_REQUIRED -> installManager(forceUpdate = false)
             Stage.READY -> run()
-            Stage.PAIRING, Stage.RUNNING, Stage.DONE -> Unit
+            Stage.DONE -> openManager()
+            Stage.PAIRING, Stage.RUNNING -> Unit
         }
     }
 
@@ -125,36 +216,172 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             _state.update { it.copy(message = why) }
             return
         }
-        _state.update { it.copy(phase = "连接中", log = emptyList(), outcome = null, message = null) }
+        _state.update {
+            it.copy(
+                phase = "正在发现无线调试端口",
+                progress = null,
+                elapsedSeconds = 0,
+                log = emptyList(),
+                outcome = null,
+                message = null,
+            )
+        }
         viewModelScope.launch {
-            val outcome = engine.run { step ->
-                when (step) {
-                    is RootEngine.Step.Connecting -> _state.update {
-                        it.copy(phase = if (step.port != null) "连接中（端口 ${step.port}）" else "连接中")
-                    }
-                    is RootEngine.Step.Deploying -> _state.update {
-                        it.copy(phase = if (step.skipped) "检查资源：${step.name} 已就位" else "传输资源：${step.name}")
-                    }
-                    is RootEngine.Step.Running -> _state.update { it.copy(phase = "运行中", log = it.log + step.line) }
+            val startMs = SystemClock.elapsedRealtime()
+            val timerJob: Job = launch {
+                while (true) {
+                    delay(1_000)
+                    val sec = ((SystemClock.elapsedRealtime() - startMs) / 1_000L).toInt()
+                    _state.update { it.copy(elapsedSeconds = sec) }
                 }
             }
-            // 密钥被撤销时退回配对步骤，而不是继续显示「已配对」
-            var hint: String? = null
-            if (outcome is RootEngine.Outcome.ConnectionFailed && outcome.reason == RootEngine.Outcome.Reason.UNPAIRED) {
-                PairingState.clear(ctx)
-                hint = "配对已失效（撤销过调试授权会清掉配对），请重新配对。"
+            try {
+                val outcome = engine.run { step ->
+                    when (step) {
+                        is RootEngine.Step.Connecting -> _state.update {
+                            it.copy(
+                                phase = if (step.port != null) "连接无线调试（端口 ${step.port}）" else "正在发现无线调试端口",
+                                progress = null,
+                            )
+                        }
+                        is RootEngine.Step.Deploying -> {
+                            val fraction = (step.index.toFloat() / step.total.coerceAtLeast(1)).coerceIn(0f, 1f)
+                            val label = if (step.skipped) {
+                                "检查资源 ${step.index}/${step.total}：${step.name}"
+                            } else {
+                                "传输资源 ${step.index}/${step.total}：${step.name}"
+                            }
+                            _state.update { it.copy(phase = label, progress = fraction) }
+                        }
+                        is RootEngine.Step.Running -> _state.update {
+                            val nextPhase = parseScriptPhase(step.line) ?: it.phase ?: "执行脚本"
+                            it.copy(
+                                phase = nextPhase,
+                                progress = null,
+                                log = it.log + step.line,
+                            )
+                        }
+                    }
+                }
+                var hint: String? = null
+                if (outcome is RootEngine.Outcome.ConnectionFailed && outcome.reason == RootEngine.Outcome.Reason.UNPAIRED) {
+                    PairingState.clear(ctx)
+                    hint = "配对已失效（撤销过调试授权会清掉配对），请重新配对。"
+                }
+                val kept = _state.value.log.takeLast(KEEP_LOG_LINES)
+                _state.update {
+                    it.copy(
+                        phase = null,
+                        progress = null,
+                        outcome = outcome,
+                        message = hint,
+                        log = kept,
+                    )
+                }
+                prefs.edit()
+                    .putString(KEY_LAST_LOG, kept.joinToString("\n"))
+                    .putString(KEY_LAST_OUTCOME, encodeOutcome(outcome))
+                    .putInt(KEY_LAST_BOOT, bootCount)
+                    .apply()
+                refresh()
+                if (outcome is RootEngine.Outcome.Success && _state.value.autoOpenManager) {
+                    openManager()
+                }
+            } finally {
+                timerJob.cancel()
             }
-            _state.update { it.copy(phase = null, outcome = outcome, message = hint) }
-            // 只保留末尾若干行，避免偏好文件过大
-            val kept = _state.value.log.takeLast(KEEP_LOG_LINES)
-            _state.update { it.copy(log = kept) }
-            prefs.edit()
-                .putString(KEY_LAST_LOG, kept.joinToString("\n"))
-                .putString(KEY_LAST_OUTCOME, encodeOutcome(outcome))
-                .putInt(KEY_LAST_BOOT, bootCount)
-                .apply()
-            refresh()
         }
+    }
+
+    /** 检查 GitHub Releases 上的应用新版本；[manual]=false 时出错静默，不打扰离线启动。 */
+    fun checkAppUpdate(manual: Boolean) {
+        val cur = _state.value.updateState
+        if (cur is UpdateState.Checking || cur is UpdateState.Downloading) return
+        if (manual) {
+            _state.update { it.copy(updateState = UpdateState.Checking) }
+        }
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching { AppUpdate.checkLatest() }
+            }
+            result.onSuccess { check ->
+                _state.update {
+                    val next = when (check) {
+                        is AppUpdate.CheckResult.UpdateAvailable -> UpdateState.Available(check.release)
+                        is AppUpdate.CheckResult.UpToDate -> UpdateState.UpToDate(manual = manual)
+                    }
+                    it.copy(updateState = next)
+                }
+            }.onFailure { e ->
+                Log.w(TAG, "update check failed", e)
+                if (manual) {
+                    _state.update {
+                        it.copy(updateState = UpdateState.Error("检查更新失败：${e.message ?: e.javaClass.simpleName}"))
+                    }
+                }
+            }
+        }
+    }
+
+    /** 下载并拉起系统安装器安装应用新版本。 */
+    fun downloadAndInstallAppUpdate() {
+        val available = _state.value.updateState as? UpdateState.Available ?: return
+        val release = available.release
+        val ctx = getApplication<Application>()
+        _state.update {
+            it.copy(updateState = UpdateState.Downloading(release, "准备下载 v${release.version}", 0f))
+        }
+        viewModelScope.launch {
+            val error = runCatching {
+                val apk = withContext(Dispatchers.IO) {
+                    AppUpdate.download(ctx, release) { phase, progress ->
+                        _state.update {
+                            it.copy(updateState = UpdateState.Downloading(release, phase, progress))
+                        }
+                    }
+                }
+                launchInstaller(ctx, apk)
+            }.exceptionOrNull()
+            if (error != null) {
+                Log.w(TAG, "app update download failed", error)
+                _state.update {
+                    it.copy(updateState = UpdateState.Error("更新失败：${error.message ?: error.javaClass.simpleName}"))
+                }
+            } else {
+                _state.update { it.copy(updateState = UpdateState.Available(release, dismissedBanner = true)) }
+            }
+        }
+    }
+
+    fun dismissUpdateBanner() {
+        _state.update {
+            val cur = it.updateState
+            if (cur is UpdateState.Available) {
+                it.copy(updateState = cur.copy(dismissedBanner = true))
+            } else {
+                it
+            }
+        }
+    }
+
+    fun setKeepScreenOn(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_PREF_KEEP_SCREEN_ON, enabled).apply()
+        _state.update { it.copy(keepScreenOn = enabled) }
+    }
+
+    fun setAutoOpenManager(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_PREF_AUTO_OPEN_MANAGER, enabled).apply()
+        _state.update { it.copy(autoOpenManager = enabled) }
+    }
+
+    fun setAutoCheckUpdates(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_PREF_AUTO_CHECK_UPDATES, enabled).apply()
+        _state.update { it.copy(autoCheckUpdates = enabled) }
+    }
+
+    fun setThemeMode(mode: ThemeMode) {
+        prefs.edit().putString(KEY_PREF_THEME_MODE, mode.name).apply()
+        _state.update { it.copy(themeMode = mode) }
     }
 
     private fun encodeOutcome(o: RootEngine.Outcome): String = when (o) {
@@ -163,12 +390,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         is RootEngine.Outcome.ConnectionFailed -> "conn:${o.reason.name}"
     }
 
-    private fun decodeOutcome(s: String?): RootEngine.Outcome? = when {
+    private fun decodeOutcome(s: String?, log: List<String>): RootEngine.Outcome? = when {
         s == null -> null
-        s == "ok" -> RootEngine.Outcome.Success(emptyList())
+        s == "ok" -> RootEngine.Outcome.Success(log)
         s.startsWith("script:") -> {
             val rc = s.removePrefix("script:").toIntOrNull()
-            if (rc == null) null else RootEngine.Outcome.ScriptFailed(rc, emptyList(), RootEngine.hintFor(rc, emptyList()))
+            if (rc == null) null else RootEngine.Outcome.ScriptFailed(rc, log, RootEngine.hintFor(rc, log))
         }
         s.startsWith("conn:") -> {
             val reason = runCatching { RootEngine.Outcome.Reason.valueOf(s.removePrefix("conn:")) }
@@ -178,56 +405,47 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         else -> null
     }
 
-    /**
-     * 开始配对：启动配对服务并跳到开发者选项的「无线调试」处。
-     *
-     * 配对码在通知栏里输入，不在本应用里：配对端口只在设置的配对码对话框打开期间有效，
-     * 一旦离开设置，对话框就会被关闭。通知栏不受这个限制，用户可以全程留在设置里。
-     */
     fun startPairing() {
         val ctx = getApplication<Application>()
         if (!NotificationManagerCompat.from(ctx).areNotificationsEnabled()) {
-            // 配对码要在通知里输入，没有通知权限就无法完成
             openNotificationSettings()
             _state.update { it.copy(message = "请先允许本应用发送通知，配对码要在通知里输入。") }
             return
         }
-        _state.update { it.copy(pairing = true, message = null) }
+        PairingService.clearResult()
+        _state.update { it.copy(pairingStatus = PairingStatus.Searching, message = null) }
         PairingService.start(ctx)
         Status.openDeveloperOptions(ctx)
-        watchPairing()
     }
 
-    /** 取消配对：停掉通知和配对服务。 */
-    fun cancelPairing() {
-        PairingService.stop(getApplication())
-        _state.update { it.copy(pairing = false) }
+    fun onNotificationPermissionResult(granted: Boolean) {
         refresh()
-    }
-
-    /** 配对过程中每秒同步一次服务与结果，用户从设置回来时界面已经跟上。 */
-    private fun watchPairing() {
-        if (pairingWatch?.isActive == true) return
-        val ctx = getApplication<Application>()
-        pairingWatch = viewModelScope.launch {
-            val deadline = SystemClock.elapsedRealtime() + PAIR_WATCH_MS
-            var seen = false
-            var unseenTicks = 0
-            while (SystemClock.elapsedRealtime() < deadline) {
-                val running = PairingService.isRunning(ctx)
-                val paired = PairingState.isPaired(ctx)
-                if (running) seen = true else unseenTicks++
-                if (seen || paired) _state.update { it.copy(pairing = running, everPaired = paired) }
-                if (paired || (seen && !running) || unseenTicks >= 15) break
-                delay(1_000)
-            }
-            refresh()
+        if (granted) {
+            startPairing()
+        } else {
+            _state.update { it.copy(message = "未开启通知权限，无法在通知栏输入配对码。可在系统设置中开启。") }
+            openNotificationSettings()
         }
     }
 
-    fun clearMessage() = _state.update { it.copy(message = null) }
+    fun cancelPairing() {
+        PairingService.stop(getApplication())
+        _state.update { it.copy(pairingStatus = PairingStatus.Idle) }
+        refresh()
+    }
+
+    fun clearMessage() {
+        PairingService.clearResult()
+        _state.update { it.copy(message = null) }
+    }
 
     fun openDeveloperOptions() = Status.openDeveloperOptions(getApplication())
+
+    fun openManager() {
+        if (!Status.openManager(getApplication())) {
+            _state.update { it.copy(message = "无法打开 KernelSU 管理器，请确认已安装。") }
+        }
+    }
 
     fun openNotificationSettings() {
         val ctx = getApplication<Application>()
@@ -240,20 +458,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** 安装管理器：从 KernelSU 官方最新发行版下载 APK，交给系统安装器确认。 */
-    fun installManager() {
-        if (_state.value.managerPhase != null) return
+    /** 安装或更新 KernelSU 管理器：从官方最新发行版下载 APK，交给系统安装器确认。 */
+    fun installManager(forceUpdate: Boolean = false) {
+        if (_state.value.managerPhase != null || _state.value.running) return
         val ctx = getApplication<Application>()
-        if (_state.value.device.managerInstalled) {
+        if (!forceUpdate && _state.value.device.managerInstalled) {
             refresh()
             return
         }
-        _state.update { it.copy(managerPhase = "获取最新发行版", message = null) }
+        _state.update { it.copy(managerPhase = "获取最新发行版", progress = null, message = null) }
         viewModelScope.launch {
             val error = runCatching {
                 val apk = withContext(Dispatchers.IO) {
-                    ManagerRelease.download(ctx) { phase ->
-                        _state.update { it.copy(managerPhase = phase) }
+                    ManagerRelease.download(ctx) { phase, progress ->
+                        _state.update { it.copy(managerPhase = phase, progress = progress) }
                     }
                 }
                 launchInstaller(ctx, apk)
@@ -262,6 +480,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             _state.update {
                 it.copy(
                     managerPhase = null,
+                    progress = null,
                     message = error?.let { e ->
                         "无法安装 KernelSU 管理器：${e.message ?: e.javaClass.simpleName}"
                     },
@@ -289,7 +508,49 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         private const val KEY_LAST_LOG = "last_log"
         private const val KEY_LAST_OUTCOME = "last_outcome"
         private const val KEY_LAST_BOOT = "last_boot"
+        private const val KEY_PREF_KEEP_SCREEN_ON = "pref_keep_screen_on"
+        private const val KEY_PREF_AUTO_OPEN_MANAGER = "pref_auto_open_manager"
+        private const val KEY_PREF_AUTO_CHECK_UPDATES = "pref_auto_check_updates"
+        private const val KEY_PREF_THEME_MODE = "pref_theme_mode"
         private const val KEEP_LOG_LINES = 400
-        private const val PAIR_WATCH_MS = 150_000L
+
+        private fun parseScriptPhase(line: String): String? = when {
+            line.contains("检查资产") -> "检查设备端资产"
+            line.contains("选择 KernelSU LKM") || line.contains("未定义符号") -> "校验 KernelSU 模块符号"
+            line.contains("已有 root，跳过 plant") -> "已有 root，正在刷新管理器"
+            line.contains("开始 plant") -> "正在加载内核模块"
+            line.contains("plant 运行中") -> "内核模块加载中，请稍候"
+            line.contains("plant 成功") || line.contains("检测到 root 已可用") -> "模块加载成功，正在配置"
+            line.contains("ksud") && line.contains("同步") -> "同步 ksud 版本"
+            line.contains("重启管理器") -> "重启 KernelSU 管理器"
+            line.contains("管理器已加冕") -> "恢复 SELinux 状态"
+            line.contains("验收") -> "执行最终验收"
+            else -> null
+        }
+
+        private val LKM_VERSION_REGEX = Regex("""\(v([\w.]+)\)""")
+
+        private fun parseVerification(log: List<String>): VerificationSummary? {
+            if (log.isEmpty()) return null
+            var lkm: String? = null
+            var selinux: String? = null
+            var crowned = false
+            for (line in log) {
+                if (lkm == null && line.contains("选用 ")) {
+                    lkm = LKM_VERSION_REGEX.find(line)?.groupValues?.getOrNull(1)
+                }
+                if (line.startsWith("getenforce")) {
+                    selinux = line.substringAfter(':', "").trim().takeIf { it.isNotEmpty() }
+                }
+                if (line.startsWith("manager") && line.contains("CROWNED")) {
+                    crowned = true
+                }
+            }
+            return if (lkm != null || selinux != null || crowned) {
+                VerificationSummary(lkmVersion = lkm, selinux = selinux, crowned = crowned)
+            } else {
+                null
+            }
+        }
     }
 }

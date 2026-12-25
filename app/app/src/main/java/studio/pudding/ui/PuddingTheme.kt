@@ -14,70 +14,87 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
+enum class ThemeMode(val label: String) {
+    SYSTEM("跟随系统"),
+    LIGHT("浅色"),
+    DARK("深色"),
+}
+
 object PuddingSpace {
     val tiny = 4.dp
     val small = 8.dp
     val gap = 12.dp
     val inset = 16.dp
     val gutter = 20.dp
-    val section = 24.dp
+    val section = 20.dp
     val readingWidth = 600.dp
 }
 
+/** B2 陶瓷微光现代简约浅色系：中性极淡灰底 + 纯白表面 + 科技蓝主色 + 翡翠绿成功色。 */
 private val Day = lightColorScheme(
-    primary = Color(0xFFA33D0B), onPrimary = Color.White,
-    primaryContainer = Color(0xFFFFE1BC), onPrimaryContainer = Color(0xFF56250C),
-    secondary = Color(0xFF78533C), onSecondary = Color.White,
-    secondaryContainer = Color(0xFFF5E7D9), onSecondaryContainer = Color(0xFF553B2D),
-    tertiary = Color(0xFF286351), onTertiary = Color.White,
-    tertiaryContainer = Color(0xFFD6F0E2), onTertiaryContainer = Color(0xFF154C3A),
-    background = Color(0xFFFFF8EF), onBackground = Color(0xFF31231C),
-    surface = Color(0xFFFFF8EF), onSurface = Color(0xFF31231C),
-    surfaceDim = Color(0xFFEBDFD2), surfaceBright = Color.White,
-    surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFFFFCF8),
-    surfaceContainer = Color(0xFFF9EFE4), surfaceContainerHigh = Color(0xFFF5E7D9),
-    surfaceContainerHighest = Color(0xFFF1E2D2),
-    surfaceVariant = Color(0xFFF1E2D2), onSurfaceVariant = Color(0xFF705C50),
-    outline = Color(0xFF907A6B), outlineVariant = Color(0xFFE6D8C9),
-    inverseSurface = Color(0xFF392C25), inverseOnSurface = Color(0xFFFFF0E2),
-    inversePrimary = Color(0xFFFFB485), surfaceTint = Color(0xFFA33D0B),
+    primary = Color(0xFF2563EB), onPrimary = Color.White,
+    primaryContainer = Color(0xFFEFF4FF), onPrimaryContainer = Color(0xFF1E3A8A),
+    secondary = Color(0xFF475569), onSecondary = Color.White,
+    secondaryContainer = Color(0xFFEEF1F6), onSecondaryContainer = Color(0xFF1E293B),
+    tertiary = Color(0xFF10B981), onTertiary = Color.White,
+    tertiaryContainer = Color(0xFFECFDF5), onTertiaryContainer = Color(0xFF065F46),
+    error = Color(0xFFEF4444), onError = Color.White,
+    errorContainer = Color(0xFFFEF2F2), onErrorContainer = Color(0xFF991B1B),
+    background = Color(0xFFF6F7FA), onBackground = Color(0xFF11141A),
+    surface = Color(0xFFFFFFFF), onSurface = Color(0xFF11141A),
+    surfaceDim = Color(0xFFE9ECF2), surfaceBright = Color.White,
+    surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFFFFFFF),
+    surfaceContainer = Color(0xFFF3F5F9), surfaceContainerHigh = Color(0xFFEEF1F6),
+    surfaceContainerHighest = Color(0xFFE5E9F0),
+    surfaceVariant = Color(0xFFEEF1F6), onSurfaceVariant = Color(0xFF667085),
+    outline = Color(0xFF98A2B3), outlineVariant = Color(0xFFE4E7EC),
+    inverseSurface = Color(0xFF141923), inverseOnSurface = Color(0xFFF3F5F8),
+    inversePrimary = Color(0xFF60A5FA), surfaceTint = Color(0xFF2563EB),
 )
 
+/** B2 陶瓷微光现代简约深色系：深海石板底 + 磨砂深灰表面 + 天蓝主色 + 亮翡翠绿。 */
 private val Night = darkColorScheme(
-    primary = Color(0xFFFFB485), onPrimary = Color(0xFF532100),
-    primaryContainer = Color(0xFF57311D), onPrimaryContainer = Color(0xFFFFE1BC),
-    secondary = Color(0xFFE4BFA8), onSecondary = Color(0xFF422B1D),
-    secondaryContainer = Color(0xFF48372E), onSecondaryContainer = Color(0xFFFFE5D6),
-    tertiary = Color(0xFF98D7BC), onTertiary = Color(0xFF06372A),
-    tertiaryContainer = Color(0xFF1D493A), onTertiaryContainer = Color(0xFFB3F3D6),
-    background = Color(0xFF1C1613), onBackground = Color(0xFFFFF0E2),
-    surface = Color(0xFF1C1613), onSurface = Color(0xFFFFF0E2),
-    surfaceDim = Color(0xFF1C1613), surfaceBright = Color(0xFF4E4037),
-    surfaceContainerLowest = Color(0xFF140F0D), surfaceContainerLow = Color(0xFF2A211C),
-    surfaceContainer = Color(0xFF322821), surfaceContainerHigh = Color(0xFF392C25),
-    surfaceContainerHighest = Color(0xFF48372E),
-    surfaceVariant = Color(0xFF48372E), onSurfaceVariant = Color(0xFFD4BFB0),
-    outline = Color(0xFFAA9282), outlineVariant = Color(0xFF514036),
-    inverseSurface = Color(0xFFFFF0E2), inverseOnSurface = Color(0xFF392C25),
-    inversePrimary = Color(0xFFA33D0B), surfaceTint = Color(0xFFFFB485),
+    primary = Color(0xFF60A5FA), onPrimary = Color(0xFF0B1933),
+    primaryContainer = Color(0xFF172542), onPrimaryContainer = Color(0xFFDBEAFE),
+    secondary = Color(0xFF94A3B8), onSecondary = Color(0xFF111827),
+    secondaryContainer = Color(0xFF1E2636), onSecondaryContainer = Color(0xFFE2E8F0),
+    tertiary = Color(0xFF34D399), onTertiary = Color(0xFF032C22),
+    tertiaryContainer = Color(0xFF0F2D24), onTertiaryContainer = Color(0xFFA7F3D0),
+    error = Color(0xFFF87171), onError = Color(0xFF3B0A0A),
+    errorContainer = Color(0xFF2D1418), onErrorContainer = Color(0xFFFECACA),
+    background = Color(0xFF0B0E14), onBackground = Color(0xFFF3F5F8),
+    surface = Color(0xFF141923), onSurface = Color(0xFFF3F5F8),
+    surfaceDim = Color(0xFF0B0E14), surfaceBright = Color(0xFF242C3D),
+    surfaceContainerLowest = Color(0xFF080A0F), surfaceContainerLow = Color(0xFF141923),
+    surfaceContainer = Color(0xFF181E2B), surfaceContainerHigh = Color(0xFF1C2331),
+    surfaceContainerHighest = Color(0xFF252E40),
+    surfaceVariant = Color(0xFF1C2331), onSurfaceVariant = Color(0xFF8B95A7),
+    outline = Color(0xFF475569), outlineVariant = Color(0xFF232B3A),
+    inverseSurface = Color(0xFFF3F5F8), inverseOnSurface = Color(0xFF141923),
+    inversePrimary = Color(0xFF2563EB), surfaceTint = Color(0xFF60A5FA),
 )
 
 private val Corners = Shapes(
-    extraSmall = RoundedCornerShape(8.dp), small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(16.dp), large = RoundedCornerShape(24.dp),
-    extraLarge = RoundedCornerShape(32.dp),
+    extraSmall = RoundedCornerShape(8.dp),
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(20.dp),
+    extraLarge = RoundedCornerShape(28.dp),
 )
 
 private fun type(size: Int, height: Int, weight: FontWeight = FontWeight.Normal) =
     TextStyle(fontSize = size.sp, lineHeight = height.sp, fontWeight = weight)
 
 private val Type = Typography(
-    headlineLarge = type(32, 40, FontWeight.Bold),
-    headlineMedium = type(26, 34, FontWeight.Bold),
-    titleLarge = type(22, 30, FontWeight.SemiBold),
-    titleMedium = type(18, 26, FontWeight.SemiBold),
-    bodyLarge = type(16, 26), bodyMedium = type(14, 22), bodySmall = type(12, 18),
-    labelLarge = type(15, 22, FontWeight.SemiBold), labelMedium = type(13, 20, FontWeight.Medium),
+    headlineLarge = type(26, 34, FontWeight.Bold),
+    headlineMedium = type(22, 30, FontWeight.Bold),
+    titleLarge = type(20, 28, FontWeight.SemiBold),
+    titleMedium = type(16, 24, FontWeight.SemiBold),
+    bodyLarge = type(15, 22),
+    bodyMedium = type(13, 20),
+    bodySmall = type(12, 17),
+    labelLarge = type(14, 20, FontWeight.SemiBold),
+    labelMedium = type(12, 16, FontWeight.Medium),
 )
 
 @Composable

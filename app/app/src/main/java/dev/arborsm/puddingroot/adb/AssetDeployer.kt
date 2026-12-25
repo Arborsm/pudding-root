@@ -23,7 +23,13 @@ class AssetDeployer(
     private val shell: ShellSession,
 ) {
     /** 一个文件的部署进度。[skipped] 为 true 表示设备上已有相同内容，没有传输。 */
-    data class Progress(val name: String, val bytes: Long, val skipped: Boolean)
+    data class Progress(
+        val name: String,
+        val bytes: Long,
+        val skipped: Boolean,
+        val index: Int,
+        val total: Int,
+    )
 
     class VerifyException(name: String) : IOException("sha256 mismatch after writing $name")
 
@@ -31,31 +37,34 @@ class AssetDeployer(
     @Throws(IOException::class, InterruptedException::class)
     fun deploy(onProgress: (Progress) -> Unit): Long {
         shell.exec("mkdir -p $REMOTE_APP && chmod 777 $REMOTE_APP", 10_000) {}
+        val plan = ENTRIES.flatMap { entry ->
+            assets.list(entry.dir).orEmpty().sorted().map { name -> entry to name }
+        }
+        val total = plan.size
         var sent = 0L
-        for (entry in ENTRIES) {
-            for (name in assets.list(entry.dir).orEmpty().sorted()) {
-                val remote = "${entry.remoteDir}/$name"
-                val mode = entry.mode(name)
-                val asset = "${entry.dir}/$name"
-                // APK 里的资源是压缩存放的，不能 openFd()；大小在读一遍算校验值时顺便统计
-                val (hash, size) = digestAsset(asset)
-                val current = shell.run("sha256sum '$remote' 2>/dev/null | cut -d' ' -f1", 15_000).out.trim()
-                val skipped = current == hash
-                onProgress(Progress(name, size, skipped))
-                if (skipped) {
-                    shell.exec("chmod $mode '$remote'", 10_000) {}
-                    continue
-                }
-                val input = assets.open(asset)
-                try {
-                    shell.write(remote, mode) { readChunk(input) }
-                } finally {
-                    input.close()
-                }
-                val written = shell.run("sha256sum '$remote' 2>/dev/null | cut -d' ' -f1", 15_000).out.trim()
-                if (written != hash) throw VerifyException(name)
-                sent += size
+        for ((idx, item) in plan.withIndex()) {
+            val (entry, name) = item
+            val remote = "${entry.remoteDir}/$name"
+            val mode = entry.mode(name)
+            val asset = "${entry.dir}/$name"
+            // APK 里的资源是压缩存放的，不能 openFd()；大小在读一遍算校验值时顺便统计
+            val (hash, size) = digestAsset(asset)
+            val current = shell.run("sha256sum '$remote' 2>/dev/null | cut -d' ' -f1", 15_000).out.trim()
+            val skipped = current == hash
+            onProgress(Progress(name, size, skipped, idx + 1, total))
+            if (skipped) {
+                shell.exec("chmod $mode '$remote'", 10_000) {}
+                continue
             }
+            val input = assets.open(asset)
+            try {
+                shell.write(remote, mode) { readChunk(input) }
+            } finally {
+                input.close()
+            }
+            val written = shell.run("sha256sum '$remote' 2>/dev/null | cut -d' ' -f1", 15_000).out.trim()
+            if (written != hash) throw VerifyException(name)
+            sent += size
         }
         return sent
     }

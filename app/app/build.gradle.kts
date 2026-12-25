@@ -12,15 +12,34 @@ android {
 
     defaultConfig {
         applicationId = "dev.arborsm.puddingroot"
-        minSdk = 33   // 无线调试需要 Android 11+；本包只面向 Android 16 的机型
+        minSdk = 33   // 无线调试需要 Android 11+；本包只面向 Android 16+ 的机型
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 100
+        versionName = "1.0.0"
+        buildConfigField("String", "GITHUB_REPO", "\"Arborsm/pudding-root\"")
+    }
+
+    signingConfigs {
+        create("ciRelease") {
+            val path = System.getenv("KEYSTORE_PATH")
+            if (!path.isNullOrBlank()) {
+                storeFile = file(path)
+                storePassword = System.getenv("KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("KEY_ALIAS")
+                keyPassword = System.getenv("KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
+            val hasCiKeystore = !System.getenv("KEYSTORE_PATH").isNullOrBlank()
+            signingConfig = if (hasCiKeystore) {
+                signingConfigs.getByName("ciRelease")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
     }
     compileOptions {
@@ -32,6 +51,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
     packaging {
         resources.excludes += setOf("META-INF/{AL2.0,LGPL2.1}", "META-INF/versions/9/OSGI-INF/MANIFEST.MF")
