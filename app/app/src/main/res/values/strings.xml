@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">布丁 Root</string>
+
+    <!-- 配对通知 -->
+    <string name="pair_channel">配对</string>
+    <string name="pair_searching">布丁 Root：正在等待配对端口</string>
+    <string name="pair_found">布丁 Root：已找到配对服务，请输入配对码</string>
+    <string name="pair_working">布丁 Root：正在配对</string>
+    <string name="pair_ok">配对成功。之后只需保持无线调试开启，不必再次配对。</string>
+    <string name="pair_fail">配对没有成功。请确认配对码对话框仍然开着、配对码输入正确，然后重新配对。</string>
+    <string name="pair_timeout">两分钟内没有发现配对端口。请先在设置里打开「使用配对码配对设备」的对话框，再重新配对。</string>
+    <string name="pair_code_hint">六位配对码</string>
+    <string name="pair_cancel">取消</string>
+    <string name="pair_submit">输入配对码</string>
+</resources>

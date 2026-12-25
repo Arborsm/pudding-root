@@ -114,12 +114,15 @@ scan_open_ports() {
     echo "$_found"
 }
 
-# 带超时的 adb connect：扫到的端口里可能有别的应用，直接 adb connect 会卡死
+# 带超时的 adb connect：扫到的端口里可能有别的应用，直接 adb connect 会卡死。
+# 输出保留在 _CONNECT_MSG 里（"failed to connect"/"Connection refused" 等），
+# 否则连不上时日志里只剩"找不到端口"，看不出是没扫到还是连不上。
+_CONNECT_MSG=""
 _adb_connect_timeout() {
     if command -v timeout >/dev/null 2>&1; then
-        timeout 4 adb connect "$1" >/dev/null 2>&1
+        _CONNECT_MSG=$(timeout 4 adb connect "$1" 2>&1 | tr '\n' ' ')
     else
-        adb connect "$1" >/dev/null 2>&1
+        _CONNECT_MSG=$(adb connect "$1" 2>&1 | tr '\n' ' ')
     fi
 }
 
@@ -139,7 +142,7 @@ via_adb() {
             _adb_connect_timeout "localhost:$_port"
             sleep 1
             _serial=$(current_serial)
-            [ -z "$_serial" ] && { err "缓存端口失效"; rm -f "$PORTFILE"; }
+            [ -z "$_serial" ] && { err "缓存端口 $_port 失效: $_CONNECT_MSG"; rm -f "$PORTFILE"; }
         fi
     fi
 
@@ -160,12 +163,22 @@ via_adb() {
                 log "命中 adb 端口 $p（已缓存）"
                 break
             fi
+            case "$_CONNECT_MSG" in
+                *"failed to connect to"*|*"cannot connect"*|*"Connection refused"*)
+                    err "connect localhost:$p -> $_CONNECT_MSG"
+                    ;;
+            esac
             adb disconnect "localhost:$p" >/dev/null 2>&1
         done
     fi
 
     if [ -z "$_serial" ]; then
-        err "adb 通道：找不到无线调试端口"
+        # Termux 读不到 adbd 的日志，分不清是「端口没在监听」还是「握手不过」。
+        # 握手不过的常见原因：本机 adb 密钥没有和无线调试配对（撤销过调试授权会清掉配对）。
+        err "adb 通道：没有可用的无线调试端口"
+        err "  1) 关闭再打开一次无线调试，等 3 秒后重跑"
+        err "  2) 仍失败则重新配对：开发者选项 → 无线调试 → 使用配对码配对设备，"
+        err "     在 Termux 执行 adb pair localhost:<配对码对话框里的端口> <配对码> 后重跑"
         return 1
     fi
 
@@ -179,7 +192,17 @@ via_adb() {
 via_rish() {
     [ -x "$HOME/rish" ] || { err "rish 不存在"; return 1; }
     export RISH_APPLICATION_ID=com.termux
-    printf 'sh %s\nexit\n' "$SCRIPT" | "$HOME/rish" 2>&1 | tee -a "$LOG"
+    _rish_out=$(printf 'sh %s\nexit\n' "$SCRIPT" | timeout 20 "$HOME/rish" 2>&1)
+    echo "$_rish_out" | tee -a "$LOG"
+    # rish 没能把命令交给 Shizuku 时（Shizuku 没运行、被省电策略拦住）会打印
+    # Request timeout 之类的提示并正常退出，脚本根本没被执行。这种情况是通道
+    # 不可用，不能报成"已执行但未达成 root"。
+    case "$_rish_out" in
+        *"Request timeout"*|*"Shizuku"*is*not*running*|*"failed to connect"*|*"Connection refused"*)
+            err "rish 通道不可用：Shizuku 未运行或被系统拦截"
+            return 1
+            ;;
+    esac
     judge "$(cat "$LOG" 2>/dev/null)" && return 0
     return 2
 }

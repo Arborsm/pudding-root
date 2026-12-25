@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 与 PuddingTheme 的 background 一致，避免启动时先闪一帧白底 -->
+    <color name="pudding_background">#FFF8EF</color>
+</resources>
