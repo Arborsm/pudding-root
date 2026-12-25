@@ -55,7 +55,7 @@ class LocalAdb(private val ctx: Context) : AbsAdbConnectionManager() {
     /**
      * 找到无线调试的连接端口并连接。
      * @throws AdbNotRunning     无线调试没开（mDNS 在 [timeoutMs] 内没发现服务）
-     * @throws AdbUnpaired       密钥没有和这台手机配对过
+     * @throws AdbUnpaired       密钥没有和这台手机配对过（含 TLS 证书被 adbd 拒绝）
      */
     fun discoverAndConnect(timeoutMs: Long, onPort: (Int) -> Unit) {
         if (isConnected) return
@@ -68,8 +68,27 @@ class LocalAdb(private val ctx: Context) : AbsAdbConnectionManager() {
             throw AdbUnpaired()
         } catch (e: io.github.muntashirakon.adb.AdbAuthenticationFailedException) {
             throw AdbUnpaired()
+        } catch (e: javax.net.ssl.SSLException) {
+            // 无线调试删除已配对设备或撤销授权后，adbd 会在 TLS 握手阶段直接拒绝证书
+            throw AdbUnpaired()
         }
         if (!isConnected) throw AdbNotRunning()
+    }
+
+    enum class ProbeResult { PAIRED, UNPAIRED, UNAVAILABLE }
+
+    /** 轻量探测本机密钥是否仍被当前无线调试信任，不执行任何命令，测完即断开。 */
+    fun probePaired(timeoutMs: Long = 2_500L): ProbeResult {
+        return try {
+            discoverAndConnect(timeoutMs) {}
+            ProbeResult.PAIRED
+        } catch (_: AdbUnpaired) {
+            ProbeResult.UNPAIRED
+        } catch (_: Exception) {
+            ProbeResult.UNAVAILABLE
+        } finally {
+            runCatching { disconnect() }
+        }
     }
 
     private fun loadOrGenerate(): Pair<PrivateKey, X509Certificate> {

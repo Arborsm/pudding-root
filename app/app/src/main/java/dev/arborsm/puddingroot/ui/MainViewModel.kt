@@ -13,6 +13,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import dev.arborsm.puddingroot.adb.LocalAdb
 import dev.arborsm.puddingroot.manager.ManagerRelease
 import dev.arborsm.puddingroot.notify.LiveIsland
 import dev.arborsm.puddingroot.pairing.PairingService
@@ -116,6 +117,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val engine = RootEngine(app)
     private val bootCount = Status.bootCount(app)
     private var installedManagerThisSession = false
+    private var probeJob: Job? = null
+    private var lastProbeMs = 0L
     private val savedThisBoot = prefs.getInt(KEY_LAST_BOOT, Int.MIN_VALUE) == bootCount
     private val savedLog = if (savedThisBoot) {
         prefs.getString(KEY_LAST_LOG, null)?.split('\n')?.filter { it.isNotEmpty() }.orEmpty()
@@ -194,6 +197,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun refresh() {
         val ctx = getApplication<Application>()
+        val device = Status.read(ctx)
         val perms = Status.readPermissions(ctx)
         val paired = PairingState.isPaired(ctx)
         _state.update { current ->
@@ -204,13 +208,36 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 prefs.edit().remove(KEY_LAST_OUTCOME).apply()
             }
             current.copy(
-                device = Status.read(ctx),
+                device = device,
                 pairingStatus = PairingService.status.value,
                 everPaired = paired,
                 outcome = if (staleUnpaired) null else current.outcome,
                 notificationsAllowed = perms.notificationsAllowed,
                 permissions = perms,
             )
+        }
+        if (device.wirelessDebuggingEnabled && paired && !_state.value.busy && !_state.value.pairing) {
+            schedulePairingProbe()
+        }
+    }
+
+    /**
+     * 后台静默探测配对是否仍有效：若用户在系统设置中删除了已配对设备或撤销了调试授权，
+     * 能及时发现并自动将界面从「已配对」回退到「待配对」。
+     */
+    private fun schedulePairingProbe() {
+        val now = SystemClock.elapsedRealtime()
+        if (probeJob?.isActive == true || now - lastProbeMs < PROBE_INTERVAL_MS) return
+        lastProbeMs = now
+        val ctx = getApplication<Application>()
+        probeJob = viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                LocalAdb(ctx).probePaired(timeoutMs = 2_500L)
+            }
+            if (result == LocalAdb.ProbeResult.UNPAIRED && !_state.value.busy && !_state.value.pairing) {
+                PairingState.clear(ctx)
+                _state.update { it.copy(everPaired = false) }
+            }
         }
     }
 
@@ -228,6 +255,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** 获取 root。只有配对、无线调试、管理器都就绪时才真正运行。 */
     fun run() {
+        probeJob?.cancel()
         val ctx = getApplication<Application>()
         val current = _state.value
         if (current.busy) return
@@ -499,6 +527,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** 软重启 Android 系统框架（zygote），保留当前开机获取的临时 root。 */
     fun softReboot() {
         if (_state.value.busy) return
+        probeJob?.cancel()
         _state.update {
             it.copy(
                 softRebooting = true,
@@ -552,6 +581,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun startPairing() {
+        probeJob?.cancel()
         val ctx = getApplication<Application>()
         if (!NotificationManagerCompat.from(ctx).areNotificationsEnabled()) {
             openNotificationSettings()
@@ -667,6 +697,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         private const val KEY_HAS_ROOTED_BEFORE = "has_rooted_before"
         private const val KEY_PERM_HINT_DISMISSED = "perm_hint_dismissed"
         private const val KEEP_LOG_LINES = 400
+        private const val PROBE_INTERVAL_MS = 8_000L
 
         private fun parseIslandChip(line: String): String? = when {
             line.contains("检查资产") -> "查资产"

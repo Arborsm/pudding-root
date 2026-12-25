@@ -25,6 +25,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -360,17 +361,22 @@ fun MainScreen(
                 }
             }
 
-            BottomNavBar(
-                current = currentTab,
-                hasUpdateDot = state.hasAvailableUpdate,
-                hasLogErrorDot = state.outcome is RootEngine.Outcome.ScriptFailed,
-                onSelect = { tab ->
-                    if (tab != currentTab) {
-                        view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
-                        currentTab = tab
-                    }
-                },
-            )
+            val showingPinPad = currentTab == MainTab.HOME &&
+                state.stage == Stage.PAIRING &&
+                state.pairingStatus is PairingStatus.PortFound
+            if (!showingPinPad) {
+                BottomNavBar(
+                    current = currentTab,
+                    hasUpdateDot = state.hasAvailableUpdate,
+                    hasLogErrorDot = state.outcome is RootEngine.Outcome.ScriptFailed,
+                    onSelect = { tab ->
+                        if (tab != currentTab) {
+                            view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                            currentTab = tab
+                        }
+                    },
+                )
+            }
         }
     }
 }
@@ -428,251 +434,271 @@ private fun HomeTab(
         label = "orbAccent",
     )
 
-    Column(
-        Modifier
-            .fillMaxSize()
-            .padding(horizontal = PuddingSpace.gutter, vertical = PuddingSpace.gap),
-        verticalArrangement = Arrangement.spacedBy(PuddingSpace.small),
-    ) {
-        // 顶部栏
-        Row(
-            Modifier.fillMaxWidth().padding(top = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    stringResource(R.string.app_name),
-                    Modifier.semantics { heading() },
-                    style = type.headlineLarge,
-                )
-                Text(
-                    "Xiaomi 17 · ${state.device.androidVersion}",
-                    style = type.bodySmall,
-                    color = colors.onSurfaceVariant,
-                )
-            }
-            StatusPill(
-                label = stageStatusLabel(state),
-                dotColor = semanticAccent,
-            )
-        }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val compact = maxHeight < 520.dp
+        val veryCompact = maxHeight < 400.dp
 
-        // 新版本轻量提示条（可点开更新或关闭，不破坏一屏高度）
-        val available = state.updateState as? UpdateState.Available
-        if (available != null && !available.dismissedBanner) {
-            CompactBanner(
-                text = "发现新版本 v${available.release.version}",
-                actionLabel = "查看",
-                tint = colors.primary,
-                onAction = onOpenUpdateDialog,
-                onDismiss = { vm.dismissUpdateBanner() },
-            )
-        } else if (!state.permissions.allGranted && !state.permissionsHintDismissed && state.message == null) {
-            CompactBanner(
-                text = "还有 ${state.permissions.missingCount} 项推荐权限未开启（超级岛/自动跳回）",
-                actionLabel = "去引导",
-                tint = colors.primary,
-                onAction = onOpenPermissionsGuide,
-                onDismiss = { vm.dismissPermissionsHint() },
-            )
-        }
-
-        // 瞬态消息提示条
-        state.message?.let { msg ->
-            CompactBanner(
-                text = msg,
-                actionLabel = "知道了",
-                tint = colors.error,
-                onAction = { vm.clearMessage() },
-            )
-        }
-
-        // 居中核心陶瓷球体区（弹性占满中央空白）
         Column(
-            Modifier.weight(1f).fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
+            Modifier
+                .fillMaxSize()
+                .padding(
+                    horizontal = if (compact) PuddingSpace.inset else PuddingSpace.gutter,
+                    vertical = if (compact) PuddingSpace.small else PuddingSpace.gap,
+                ),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else PuddingSpace.small),
         ) {
-            CeramicOrb(
-                accent = semanticAccent,
-                darkTheme = darkTheme,
-                icon = when {
-                    state.softRebooting -> PuddingIcon.Refresh
-                    stage == Stage.DONE -> PuddingIcon.Check
-                    stage == Stage.READY && state.needsReboot -> PuddingIcon.Warn
-                    else -> PuddingIcon.Power
-                },
-                mainText = orbMainLabel(state),
-                subText = orbSubLabel(state),
-                spinning = stage == Stage.RUNNING && state.progress == null || stage == Stage.PAIRING,
-                progress = if (stage == Stage.RUNNING) state.progress else null,
-                enabled = stage != Stage.RUNNING,
-                onClick = onOrbClick,
-            )
-
-            Spacer(Modifier.height(22.dp))
-
-            AnimatedContent(
-                targetState = listOf(stage, state.needsReboot, state.managerPhase != null, state.softRebooting),
-                transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) },
-                label = "orbCaption",
+            // 顶部栏
+            Row(
+                Modifier.fillMaxWidth().padding(top = if (compact) 0.dp else 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Column(
-                    Modifier.padding(horizontal = 12.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
+                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                     Text(
-                        homeTitle(stage, state.needsReboot, state.managerPhase != null, state.softRebooting, state.pairingStatus),
-                        style = type.titleLarge,
-                        textAlign = TextAlign.Center,
+                        stringResource(R.string.app_name),
+                        Modifier.semantics { heading() },
+                        style = if (compact) type.titleLarge else type.headlineLarge,
                     )
-                    Text(
-                        homeDesc(stage, state.needsReboot, state.managerPhase != null, state.softRebooting, state.pairingStatus, state.phase, state.managerPhase, state.outcome, state.device.wirelessDebuggingEnabled),
-                        style = type.bodyMedium,
-                        color = colors.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    if (!veryCompact) {
+                        Text(
+                            "Xiaomi 17 · ${state.device.androidVersion}",
+                            style = type.bodySmall,
+                            color = colors.onSurfaceVariant,
+                        )
+                    }
                 }
+                StatusPill(
+                    label = stageStatusLabel(state),
+                    dotColor = semanticAccent,
+                )
             }
 
-            Spacer(Modifier.height(12.dp))
+            // 新版本 / 权限引导轻量提示条（极小窗下自动收敛，避免挤占核心圆钮）
+            val available = state.updateState as? UpdateState.Available
+            if (!veryCompact && available != null && !available.dismissedBanner) {
+                CompactBanner(
+                    text = "发现新版本 v${available.release.version}",
+                    actionLabel = "查看",
+                    tint = colors.primary,
+                    onAction = onOpenUpdateDialog,
+                    onDismiss = { vm.dismissUpdateBanner() },
+                )
+            } else if (!veryCompact && !state.permissions.allGranted && !state.permissionsHintDismissed && state.message == null) {
+                CompactBanner(
+                    text = "还有 ${state.permissions.missingCount} 项推荐权限未开启",
+                    actionLabel = "去引导",
+                    tint = colors.primary,
+                    onAction = onOpenPermissionsGuide,
+                    onDismiss = { vm.dismissPermissionsHint() },
+                )
+            }
 
-            // 紧凑指标胶囊或上下文辅助操作
-            when {
-                stage == Stage.PAIRING -> Row(
-                    horizontalArrangement = Arrangement.spacedBy(PuddingSpace.small),
-                    verticalAlignment = Alignment.CenterVertically,
+            // 瞬态消息提示条
+            state.message?.let { msg ->
+                CompactBanner(
+                    text = msg,
+                    actionLabel = "知道了",
+                    tint = colors.error,
+                    onAction = { vm.clearMessage() },
+                )
+            }
+
+            // 居中核心陶瓷球体区（小屏/分屏自动缩放尺寸，避免把下方文字挤成细线）
+            val centerScroll = rememberScrollState()
+            Column(
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .then(if (compact) Modifier.verticalScroll(centerScroll) else Modifier),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                CeramicOrb(
+                    accent = semanticAccent,
+                    darkTheme = darkTheme,
+                    compact = compact,
+                    icon = when {
+                        state.softRebooting -> PuddingIcon.Refresh
+                        stage == Stage.DONE -> PuddingIcon.Check
+                        stage == Stage.READY && state.needsReboot -> PuddingIcon.Warn
+                        else -> PuddingIcon.Power
+                    },
+                    mainText = orbMainLabel(state),
+                    subText = orbSubLabel(state),
+                    spinning = stage == Stage.RUNNING && state.progress == null || stage == Stage.PAIRING,
+                    progress = if (stage == Stage.RUNNING) state.progress else null,
+                    enabled = stage != Stage.RUNNING,
+                    onClick = onOrbClick,
+                )
+
+                Spacer(Modifier.height(if (compact) 10.dp else 22.dp))
+
+                AnimatedContent(
+                    targetState = listOf(stage, state.needsReboot, state.managerPhase != null, state.softRebooting),
+                    transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) },
+                    label = "orbCaption",
                 ) {
-                    InlineChipAction("配对步骤", colors.primary, onClick = onShowPairingHelp)
-                    InlineChipAction("取消配对", colors.onSurfaceVariant) { vm.cancelPairing() }
+                    Column(
+                        Modifier.padding(horizontal = 10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 6.dp),
+                    ) {
+                        Text(
+                            homeTitle(stage, state.needsReboot, state.managerPhase != null, state.softRebooting, state.pairingStatus),
+                            style = if (compact) type.titleMedium else type.titleLarge,
+                            textAlign = TextAlign.Center,
+                        )
+                        Text(
+                            homeDesc(stage, state.needsReboot, state.managerPhase != null, state.softRebooting, state.pairingStatus, state.phase, state.managerPhase, state.outcome, state.device.wirelessDebuggingEnabled),
+                            style = if (compact) type.bodySmall else type.bodyMedium,
+                            color = colors.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            maxLines = if (compact) 2 else 3,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
 
-                stage == Stage.PAIR_REQUIRED -> InlineChipAction("查看配对步骤指南", colors.primary, onClick = onShowPairingHelp)
+                Spacer(Modifier.height(if (compact) 8.dp else 12.dp))
 
-                stage == Stage.READY && state.outcome is RootEngine.Outcome.ConnectionFailed -> Row(
-                    horizontalArrangement = Arrangement.spacedBy(PuddingSpace.small),
-                ) {
-                    InlineChipAction("打开无线调试", colors.primary) { vm.openDeveloperOptions() }
-                    InlineChipAction("重新配对", colors.onSurfaceVariant, onClick = onPairClick)
-                }
+                // 紧凑指标胶囊或上下文辅助操作
+                when {
+                    stage == Stage.PAIRING -> Row(
+                        horizontalArrangement = Arrangement.spacedBy(PuddingSpace.small),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        InlineChipAction("配对步骤", colors.primary, onClick = onShowPairingHelp)
+                        InlineChipAction("取消配对", colors.onSurfaceVariant) { vm.cancelPairing() }
+                    }
 
-                stage == Stage.DONE -> Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    val chips = buildHomeChips(state)
-                    if (chips.isNotEmpty()) {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            chips.forEach { (label, highlight) ->
-                                Surface(
-                                    shape = CircleShape,
-                                    color = colors.surface,
-                                    border = BorderStroke(
-                                        1.dp,
-                                        if (highlight) semanticAccent.copy(alpha = 0.35f) else colors.outlineVariant,
-                                    ),
+                    stage == Stage.PAIR_REQUIRED -> InlineChipAction("查看配对步骤指南", colors.primary, onClick = onShowPairingHelp)
+
+                    stage == Stage.READY && state.outcome is RootEngine.Outcome.ConnectionFailed -> Row(
+                        horizontalArrangement = Arrangement.spacedBy(PuddingSpace.small),
+                    ) {
+                        InlineChipAction("打开无线调试", colors.primary) { vm.openDeveloperOptions() }
+                        InlineChipAction("重新配对", colors.onSurfaceVariant, onClick = onPairClick)
+                    }
+
+                    stage == Stage.DONE -> Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (!veryCompact) {
+                            val chips = buildHomeChips(state)
+                            if (chips.isNotEmpty()) {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
-                                    Text(
-                                        label,
-                                        Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                        style = type.labelMedium,
-                                        color = if (highlight) semanticAccent else colors.onSurfaceVariant,
-                                    )
+                                    chips.forEach { (label, highlight) ->
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = colors.surface,
+                                            border = BorderStroke(
+                                                1.dp,
+                                                if (highlight) semanticAccent.copy(alpha = 0.35f) else colors.outlineVariant,
+                                            ),
+                                        ) {
+                                            Text(
+                                                label,
+                                                Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                                style = type.labelMedium,
+                                                color = if (highlight) semanticAccent else colors.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        InlineChipAction(
+                            label = "软重启（使框架生效）",
+                            tint = colors.primary,
+                            icon = PuddingIcon.Refresh,
+                            onClick = onRequestSoftReboot,
+                        )
+                    }
+
+                    else -> if (!veryCompact) {
+                        val chips = buildHomeChips(state)
+                        if (chips.isNotEmpty()) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                chips.forEach { (label, highlight) ->
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = colors.surface,
+                                        border = BorderStroke(
+                                            1.dp,
+                                            if (highlight) semanticAccent.copy(alpha = 0.35f) else colors.outlineVariant,
+                                        ),
+                                    ) {
+                                        Text(
+                                            label,
+                                            Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                            style = type.labelMedium,
+                                            color = if (highlight) semanticAccent else colors.onSurfaceVariant,
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
-                    InlineChipAction(
-                        label = "软重启（使框架生效）",
-                        tint = colors.primary,
-                        icon = PuddingIcon.Refresh,
-                        onClick = onRequestSoftReboot,
-                    )
-                }
-
-                else -> {
-                    val chips = buildHomeChips(state)
-                    if (chips.isNotEmpty()) {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            chips.forEach { (label, highlight) ->
-                                Surface(
-                                    shape = CircleShape,
-                                    color = colors.surface,
-                                    border = BorderStroke(
-                                        1.dp,
-                                        if (highlight) semanticAccent.copy(alpha = 0.35f) else colors.outlineVariant,
-                                    ),
-                                ) {
-                                    Text(
-                                        label,
-                                        Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                        style = type.labelMedium,
-                                        color = if (highlight) semanticAccent else colors.onSurfaceVariant,
-                                    )
-                                }
-                            }
-                        }
-                    }
                 }
             }
-        }
 
-        // 底部三项紧凑状态微卡片
-        val interactive = !state.busy && !state.pairing
-        Row(
-            Modifier.fillMaxWidth().padding(bottom = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(PuddingSpace.small),
-        ) {
-            QuickStatusTile(
-                modifier = Modifier.weight(1f),
-                icon = PuddingIcon.Wifi,
-                label = "无线调试",
-                value = if (state.device.wirelessDebuggingEnabled) "已开启" else "未开启",
-                done = state.device.wirelessDebuggingEnabled,
-                active = stage == Stage.WIRELESS_OFF,
-                enabled = interactive,
-                onClick = onWirelessClick,
-            )
-            QuickStatusTile(
-                modifier = Modifier.weight(1f),
-                icon = PuddingIcon.Key,
-                label = "配对",
-                value = when {
-                    state.pairing -> "进行中"
-                    state.everPaired -> "已配对"
-                    else -> "待配对"
-                },
-                done = state.everPaired && !state.pairing,
-                active = state.pairing || stage == Stage.PAIR_REQUIRED,
-                enabled = interactive && state.device.wirelessDebuggingEnabled,
-                onClick = onPairClick,
-            )
-            QuickStatusTile(
-                modifier = Modifier.weight(1f),
-                icon = PuddingIcon.Apps,
-                label = "管理器",
-                value = when {
-                    state.managerPhase != null -> "安装中"
-                    state.device.managerInstalled -> state.device.managerVersion?.let {
-                        if (it.startsWith("v", ignoreCase = true)) it else "v$it"
-                    } ?: "已安装"
-                    else -> "未安装"
-                },
-                done = state.device.managerInstalled,
-                active = state.managerPhase != null || stage == Stage.MANAGER_REQUIRED,
-                enabled = interactive,
-                onClick = onManagerClick,
-            )
+            // 底部三项紧凑状态微卡片
+            val interactive = !state.busy && !state.pairing
+            Row(
+                Modifier.fillMaxWidth().padding(bottom = if (compact) 0.dp else 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(PuddingSpace.small),
+            ) {
+                QuickStatusTile(
+                    modifier = Modifier.weight(1f),
+                    compact = compact,
+                    icon = PuddingIcon.Wifi,
+                    label = "无线调试",
+                    value = if (state.device.wirelessDebuggingEnabled) "已开启" else "未开启",
+                    done = state.device.wirelessDebuggingEnabled,
+                    active = stage == Stage.WIRELESS_OFF,
+                    enabled = interactive,
+                    onClick = onWirelessClick,
+                )
+                QuickStatusTile(
+                    modifier = Modifier.weight(1f),
+                    compact = compact,
+                    icon = PuddingIcon.Key,
+                    label = "配对",
+                    value = when {
+                        state.pairing -> "进行中"
+                        state.everPaired -> "已配对"
+                        else -> "待配对"
+                    },
+                    done = state.everPaired && !state.pairing,
+                    active = state.pairing || stage == Stage.PAIR_REQUIRED,
+                    enabled = interactive && state.device.wirelessDebuggingEnabled,
+                    onClick = onPairClick,
+                )
+                QuickStatusTile(
+                    modifier = Modifier.weight(1f),
+                    compact = compact,
+                    icon = PuddingIcon.Apps,
+                    label = "管理器",
+                    value = when {
+                        state.managerPhase != null -> "安装中"
+                        state.device.managerInstalled -> state.device.managerVersion?.let {
+                            if (it.startsWith("v", ignoreCase = true)) it else "v$it"
+                        } ?: "已安装"
+                        else -> "未安装"
+                    },
+                    done = state.device.managerInstalled,
+                    active = state.managerPhase != null || stage == Stage.MANAGER_REQUIRED,
+                    enabled = interactive,
+                    onClick = onManagerClick,
+                )
+            }
         }
     }
 }
@@ -703,156 +729,170 @@ private fun PairingPinPadView(
         }
     }
 
-    Column(
-        Modifier
-            .fillMaxSize()
-            .padding(horizontal = PuddingSpace.gutter, vertical = PuddingSpace.gap),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        // 顶部精简状态行
-        Row(
-            Modifier.fillMaxWidth().padding(top = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+    BoxWithConstraints(Modifier.fillMaxSize().navigationBarsPadding()) {
+        val compact = maxHeight < 420.dp
+        Column(
+            Modifier
+                .fillMaxSize()
+                .padding(
+                    horizontal = if (compact) PuddingSpace.inset else PuddingSpace.gutter,
+                    vertical = if (compact) PuddingSpace.small else PuddingSpace.gap,
+                ),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 12.dp),
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("输入六位配对码", style = type.titleLarge)
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Box(Modifier.size(7.dp).background(colors.tertiary, CircleShape))
+            // 顶部精简状态行
+            Row(
+                Modifier.fillMaxWidth().padding(top = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        "已发现端口 $port · 输满自动配对",
-                        style = type.bodySmall,
-                        color = colors.tertiary,
+                        "输入六位配对码",
+                        style = if (compact) type.titleMedium else type.titleLarge,
                     )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Box(Modifier.size(7.dp).background(colors.tertiary, CircleShape))
+                        Text(
+                            "端口 $port · 输满自动配对",
+                            style = type.bodySmall,
+                            color = colors.tertiary,
+                        )
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    TextButton(
+                        onClick = onShowHelp,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    ) { Text("步骤", style = type.labelMedium) }
+                    TextButton(
+                        onClick = onCancel,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    ) { Text("取消", style = type.labelMedium, color = colors.onSurfaceVariant) }
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                TextButton(
-                    onClick = onShowHelp,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                ) { Text("步骤", style = type.labelMedium) }
-                TextButton(
-                    onClick = onCancel,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                ) { Text("取消", style = type.labelMedium, color = colors.onSurfaceVariant) }
-            }
-        }
 
-        // 6 位密码展示格
-        Row(
-            Modifier.fillMaxWidth().padding(vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            for (i in 0 until 6) {
-                val ch = code.getOrNull(i)?.toString().orEmpty()
-                val isCurrent = i == code.length
-                val filled = ch.isNotEmpty()
-                val borderColor = when {
-                    isCurrent -> colors.primary
-                    filled -> colors.tertiary.copy(alpha = 0.5f)
-                    else -> colors.outlineVariant
-                }
-                val bgColor = when {
-                    filled -> colors.tertiary.copy(alpha = 0.08f)
-                    isCurrent -> colors.primary.copy(alpha = 0.06f)
-                    else -> colors.surface
-                }
-                Surface(
-                    modifier = Modifier.weight(1f).height(50.dp),
-                    shape = MaterialTheme.shapes.medium,
-                    color = bgColor,
-                    border = BorderStroke(if (isCurrent) 1.8.dp else 1.dp, borderColor),
-                ) {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        if (filled) {
-                            Text(
-                                ch,
-                                style = type.headlineMedium.copy(
-                                    fontFamily = FontFamily.Monospace,
-                                    fontWeight = FontWeight.Bold,
-                                ),
-                                color = colors.onSurface,
-                            )
-                        } else if (isCurrent) {
-                            Box(
-                                Modifier
-                                    .size(width = 12.dp, height = 2.dp)
-                                    .background(colors.primary, CircleShape),
-                            )
+            // 6 位密码展示格
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = if (compact) 0.dp else 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp),
+            ) {
+                for (i in 0 until 6) {
+                    val ch = code.getOrNull(i)?.toString().orEmpty()
+                    val isCurrent = i == code.length
+                    val filled = ch.isNotEmpty()
+                    val borderColor = when {
+                        isCurrent -> colors.primary
+                        filled -> colors.tertiary.copy(alpha = 0.5f)
+                        else -> colors.outlineVariant
+                    }
+                    val bgColor = when {
+                        filled -> colors.tertiary.copy(alpha = 0.08f)
+                        isCurrent -> colors.primary.copy(alpha = 0.06f)
+                        else -> colors.surface
+                    }
+                    Surface(
+                        modifier = Modifier.weight(1f).height(if (compact) 40.dp else 50.dp),
+                        shape = MaterialTheme.shapes.small,
+                        color = bgColor,
+                        border = BorderStroke(if (isCurrent) 1.8.dp else 1.dp, borderColor),
+                    ) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            if (filled) {
+                                Text(
+                                    ch,
+                                    style = (if (compact) type.titleLarge else type.headlineMedium).copy(
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.Bold,
+                                    ),
+                                    color = colors.onSurface,
+                                )
+                            } else if (isCurrent) {
+                                Box(
+                                    Modifier
+                                        .size(width = 12.dp, height = 2.dp)
+                                        .background(colors.primary, CircleShape),
+                                )
+                            }
                         }
                     }
                 }
             }
-        }
 
-        // 自绘 3x4 九宫格数字键盘（小窗/分屏自动压缩适配，全屏保持舒适键高不拉扁）
-        val rows = listOf(
-            listOf("1", "2", "3"),
-            listOf("4", "5", "6"),
-            listOf("7", "8", "9"),
-            listOf("清空", "0", "⌫"),
-        )
-        Box(
-            Modifier.weight(1f).fillMaxWidth().padding(bottom = 4.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Column(
-                Modifier.fillMaxWidth().heightIn(max = 276.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+            // 自绘 3x4 九宫格数字键盘（小窗/分屏自动压缩适配，全屏保持舒适键高不拉扁）
+            val rows = listOf(
+                listOf("1", "2", "3"),
+                listOf("4", "5", "6"),
+                listOf("7", "8", "9"),
+                listOf("清空", "0", "⌫"),
+            )
+            val keyGap = if (compact) 6.dp else 8.dp
+            Box(
+                Modifier.weight(1f).fillMaxWidth().padding(bottom = 4.dp),
+                contentAlignment = Alignment.Center,
             ) {
-                rows.forEach { rowKeys ->
-                    Row(
-                        Modifier.weight(1f).fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        rowKeys.forEach { key ->
-                            val isAction = key == "清空" || key == "⌫"
-                            val enabled = if (isAction) code.isNotEmpty() else code.length < 6
-                            Surface(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxSize()
-                                    .clip(MaterialTheme.shapes.medium)
-                                    .clickable(enabled = enabled, role = Role.Button) {
-                                        when (key) {
-                                            "清空" -> {
-                                                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                                                code = ""
+                Column(
+                    Modifier.fillMaxWidth().heightIn(max = 276.dp),
+                    verticalArrangement = Arrangement.spacedBy(keyGap),
+                ) {
+                    rows.forEach { rowKeys ->
+                        Row(
+                            Modifier.weight(1f).fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(keyGap),
+                        ) {
+                            rowKeys.forEach { key ->
+                                val isAction = key == "清空" || key == "⌫"
+                                val enabled = if (isAction) code.isNotEmpty() else code.length < 6
+                                Surface(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxSize()
+                                        .clip(MaterialTheme.shapes.medium)
+                                        .clickable(enabled = enabled, role = Role.Button) {
+                                            when (key) {
+                                                "清空" -> {
+                                                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                                    code = ""
+                                                }
+                                                "⌫" -> {
+                                                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                                    if (code.isNotEmpty()) code = code.dropLast(1)
+                                                }
+                                                else -> appendDigit(key)
                                             }
-                                            "⌫" -> {
-                                                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                                                if (code.isNotEmpty()) code = code.dropLast(1)
-                                            }
-                                            else -> appendDigit(key)
-                                        }
-                                    },
-                                shape = MaterialTheme.shapes.medium,
-                                color = if (isAction) colors.surfaceContainerHigh else colors.surface,
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (isAction) Color.Transparent else colors.outlineVariant,
-                                ),
-                            ) {
-                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                    Text(
-                                        text = key,
-                                        style = if (isAction) {
-                                            type.labelLarge
-                                        } else {
-                                            type.headlineMedium.copy(
-                                                fontFamily = FontFamily.Monospace,
-                                                fontWeight = FontWeight.SemiBold,
-                                            )
                                         },
-                                        color = when {
-                                            !enabled -> colors.onSurfaceVariant.copy(alpha = 0.35f)
-                                            isAction -> colors.onSurfaceVariant
-                                            else -> colors.onSurface
-                                        },
-                                    )
+                                    shape = MaterialTheme.shapes.medium,
+                                    color = if (isAction) colors.surfaceContainerHigh else colors.surface,
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (isAction) Color.Transparent else colors.outlineVariant,
+                                    ),
+                                ) {
+                                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = key,
+                                            style = when {
+                                                isAction && compact -> type.labelMedium
+                                                isAction -> type.labelLarge
+                                                compact -> type.titleMedium.copy(
+                                                    fontFamily = FontFamily.Monospace,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                )
+                                                else -> type.headlineMedium.copy(
+                                                    fontFamily = FontFamily.Monospace,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                )
+                                            },
+                                            color = when {
+                                                !enabled -> colors.onSurfaceVariant.copy(alpha = 0.35f)
+                                                isAction -> colors.onSurfaceVariant
+                                                else -> colors.onSurface
+                                            },
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -868,6 +908,7 @@ private fun PairingPinPadView(
 private fun CeramicOrb(
     accent: Color,
     darkTheme: Boolean,
+    compact: Boolean,
     icon: PuddingIcon,
     mainText: String,
     subText: String,
@@ -896,14 +937,17 @@ private fun CeramicOrb(
     }
     val borderColor = accent.copy(alpha = if (darkTheme) 0.36f else 0.24f)
     val shadowColor = if (darkTheme) Color.Black.copy(alpha = 0.6f) else accent.copy(alpha = 0.24f)
+    val outerSize = if (compact) 154.dp else 228.dp
+    val innerSize = if (compact) 110.dp else 156.dp
+    val trackInsetDp = if (compact) 15.dp else 23.dp
+    val haloInsetDp = if (compact) 6.dp else 10.dp
 
     Box(
-        Modifier.size(228.dp),
+        Modifier.size(outerSize),
         contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.fillMaxSize()) {
             val center = Offset(size.width / 2f, size.height / 2f)
-            // 柔和径向光晕
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(accent.copy(alpha = if (darkTheme) 0.24f else 0.16f), Color.Transparent),
@@ -913,15 +957,13 @@ private fun CeramicOrb(
                 radius = size.minDimension / 2f,
                 center = center,
             )
-            // 外层细光环
             drawCircle(
                 color = accent.copy(alpha = 0.18f),
-                radius = (size.minDimension / 2f) - 10.dp.toPx(),
+                radius = (size.minDimension / 2f) - haloInsetDp.toPx(),
                 center = center,
                 style = Stroke(width = 1.2.dp.toPx()),
             )
-            // 内层轨道环
-            val trackInset = 23.dp.toPx()
+            val trackInset = trackInsetDp.toPx()
             val arcSize = Size(size.width - trackInset * 2, size.height - trackInset * 2)
             drawArc(
                 color = accent.copy(alpha = 0.20f),
@@ -932,7 +974,6 @@ private fun CeramicOrb(
                 size = arcSize,
                 style = Stroke(width = 2.5.dp.toPx()),
             )
-            // 活跃进度弧 / 旋转光弧
             when {
                 progress != null -> drawArc(
                     color = accent,
@@ -958,7 +999,7 @@ private fun CeramicOrb(
         // 中央陶瓷圆钮本体
         Box(
             Modifier
-                .size(156.dp)
+                .size(innerSize)
                 .shadow(
                     elevation = if (darkTheme) 16.dp else 14.dp,
                     shape = CircleShape,
@@ -974,17 +1015,17 @@ private fun CeramicOrb(
         ) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(5.dp),
+                verticalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 5.dp),
             ) {
                 PuddingGlyph(
                     icon = icon,
-                    size = 34.dp,
+                    size = if (compact) 26.dp else 34.dp,
                     tint = accent,
-                    strokeWidth = 2.2.dp,
+                    strokeWidth = if (compact) 2.dp else 2.2.dp,
                 )
                 Text(
                     mainText,
-                    style = MaterialTheme.typography.titleMedium.copy(
+                    style = (if (compact) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleMedium).copy(
                         fontWeight = FontWeight.Bold,
                         fontFamily = if (mainText.contains(':')) FontFamily.Monospace else FontFamily.Default,
                     ),
@@ -992,7 +1033,7 @@ private fun CeramicOrb(
                 )
                 Text(
                     subText,
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = if (compact) 10.sp else 12.sp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -1010,6 +1051,7 @@ private fun QuickStatusTile(
     done: Boolean,
     active: Boolean,
     enabled: Boolean,
+    compact: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -1036,23 +1078,31 @@ private fun QuickStatusTile(
         border = BorderStroke(1.dp, colors.outlineVariant),
     ) {
         Column(
-            Modifier.padding(horizontal = 8.dp, vertical = 11.dp),
+            Modifier.padding(horizontal = 6.dp, vertical = if (compact) 7.dp else 11.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(3.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 3.dp),
         ) {
             Box(
                 Modifier
-                    .size(28.dp)
-                    .background(icoBg, RoundedCornerShape(9.dp)),
+                    .size(if (compact) 22.dp else 28.dp)
+                    .background(icoBg, RoundedCornerShape(if (compact) 7.dp else 9.dp)),
                 contentAlignment = Alignment.Center,
             ) {
-                PuddingGlyph(icon = icon, size = 15.dp, tint = icoTint, strokeWidth = 1.9.dp)
+                PuddingGlyph(icon = icon, size = if (compact) 13.dp else 15.dp, tint = icoTint, strokeWidth = 1.9.dp)
             }
-            Spacer(Modifier.height(1.dp))
-            Text(label, style = type.bodySmall, color = colors.onSurfaceVariant, maxLines = 1)
+            if (!compact) Spacer(Modifier.height(1.dp))
+            Text(
+                label,
+                style = type.bodySmall.copy(fontSize = if (compact) 10.sp else 12.sp),
+                color = colors.onSurfaceVariant,
+                maxLines = 1,
+            )
             Text(
                 value,
-                style = type.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                style = type.labelMedium.copy(
+                    fontSize = if (compact) 11.sp else 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                ),
                 color = colors.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
