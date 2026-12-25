@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -46,15 +47,12 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -88,8 +86,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -400,7 +396,26 @@ private fun HomeTab(
 ) {
     val colors = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
+    val view = LocalView.current
     val stage = state.stage
+
+    // 已发现配对端口时，切为专属 6 位密码格 + 自绘九宫格数字键盘（免唤起系统输入法，适配小窗/分屏）
+    val foundPort = (state.pairingStatus as? PairingStatus.PortFound)?.port
+    if (stage == Stage.PAIRING && foundPort != null) {
+        PairingPinPadView(
+            port = foundPort,
+            onSubmit = { code ->
+                view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                vm.submitPairingCode(code)
+            },
+            onCancel = {
+                view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                vm.cancelPairing()
+            },
+            onShowHelp = onShowPairingHelp,
+        )
+        return
+    }
 
     val semanticAccent by animateColorAsState(
         targetValue = when {
@@ -528,44 +543,12 @@ private fun HomeTab(
 
             // 紧凑指标胶囊或上下文辅助操作
             when {
-                stage == Stage.PAIRING -> Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                stage == Stage.PAIRING -> Row(
+                    horizontalArrangement = Arrangement.spacedBy(PuddingSpace.small),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    // 若用户在分屏或小米小窗下并排操作，发现端口后可直接在本界面输 6 位码，免下拉通知
-                    if (state.pairingStatus is PairingStatus.PortFound) {
-                        var inlineCode by remember { mutableStateOf("") }
-                        OutlinedTextField(
-                            value = inlineCode,
-                            onValueChange = { input ->
-                                val digits = input.filter { it.isDigit() }.take(6)
-                                inlineCode = digits
-                                if (digits.length == 6) vm.submitPairingCode(digits)
-                            },
-                            modifier = Modifier.widthIn(max = 220.dp),
-                            placeholder = { Text("分屏/小窗直接输 6 位码") },
-                            singleLine = true,
-                            textStyle = type.titleMedium.copy(
-                                fontFamily = FontFamily.Monospace,
-                                letterSpacing = 4.sp,
-                                textAlign = TextAlign.Center,
-                            ),
-                            keyboardOptions = KeyboardOptions(
-                                keyboardType = KeyboardType.Number,
-                                imeAction = ImeAction.Done,
-                            ),
-                            keyboardActions = KeyboardActions(
-                                onDone = { if (inlineCode.length == 6) vm.submitPairingCode(inlineCode) },
-                            ),
-                        )
-                    }
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(PuddingSpace.small),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        InlineChipAction("配对步骤", colors.primary, onClick = onShowPairingHelp)
-                        InlineChipAction("取消配对", colors.onSurfaceVariant) { vm.cancelPairing() }
-                    }
+                    InlineChipAction("配对步骤", colors.primary, onClick = onShowPairingHelp)
+                    InlineChipAction("取消配对", colors.onSurfaceVariant) { vm.cancelPairing() }
                 }
 
                 stage == Stage.PAIR_REQUIRED -> InlineChipAction("查看配对步骤指南", colors.primary, onClick = onShowPairingHelp)
@@ -690,6 +673,192 @@ private fun HomeTab(
                 enabled = interactive,
                 onClick = onManagerClick,
             )
+        }
+    }
+}
+
+/**
+ * 已发现配对端口时的专属 6 位 PIN 框 + 自绘九键数字键盘。
+ * 不唤起系统输入法，在分屏与小米小窗下也能单手精准点击，输满 6 位自动提交。
+ */
+@Composable
+private fun PairingPinPadView(
+    port: Int,
+    onSubmit: (String) -> Unit,
+    onCancel: () -> Unit,
+    onShowHelp: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val type = MaterialTheme.typography
+    val view = LocalView.current
+    var code by remember(port) { mutableStateOf("") }
+
+    fun appendDigit(d: String) {
+        if (code.length >= 6) return
+        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        val next = code + d
+        code = next
+        if (next.length == 6) {
+            onSubmit(next)
+        }
+    }
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .padding(horizontal = PuddingSpace.gutter, vertical = PuddingSpace.gap),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        // 顶部精简状态行
+        Row(
+            Modifier.fillMaxWidth().padding(top = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("输入六位配对码", style = type.titleLarge)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Box(Modifier.size(7.dp).background(colors.tertiary, CircleShape))
+                    Text(
+                        "已发现端口 $port · 输满自动配对",
+                        style = type.bodySmall,
+                        color = colors.tertiary,
+                    )
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                TextButton(
+                    onClick = onShowHelp,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                ) { Text("步骤", style = type.labelMedium) }
+                TextButton(
+                    onClick = onCancel,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                ) { Text("取消", style = type.labelMedium, color = colors.onSurfaceVariant) }
+            }
+        }
+
+        // 6 位密码展示格
+        Row(
+            Modifier.fillMaxWidth().padding(vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            for (i in 0 until 6) {
+                val ch = code.getOrNull(i)?.toString().orEmpty()
+                val isCurrent = i == code.length
+                val filled = ch.isNotEmpty()
+                val borderColor = when {
+                    isCurrent -> colors.primary
+                    filled -> colors.tertiary.copy(alpha = 0.5f)
+                    else -> colors.outlineVariant
+                }
+                val bgColor = when {
+                    filled -> colors.tertiary.copy(alpha = 0.08f)
+                    isCurrent -> colors.primary.copy(alpha = 0.06f)
+                    else -> colors.surface
+                }
+                Surface(
+                    modifier = Modifier.weight(1f).height(50.dp),
+                    shape = MaterialTheme.shapes.medium,
+                    color = bgColor,
+                    border = BorderStroke(if (isCurrent) 1.8.dp else 1.dp, borderColor),
+                ) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        if (filled) {
+                            Text(
+                                ch,
+                                style = type.headlineMedium.copy(
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.Bold,
+                                ),
+                                color = colors.onSurface,
+                            )
+                        } else if (isCurrent) {
+                            Box(
+                                Modifier
+                                    .size(width = 12.dp, height = 2.dp)
+                                    .background(colors.primary, CircleShape),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 自绘 3x4 九宫格数字键盘（小窗/分屏自动压缩适配，全屏保持舒适键高不拉扁）
+        val rows = listOf(
+            listOf("1", "2", "3"),
+            listOf("4", "5", "6"),
+            listOf("7", "8", "9"),
+            listOf("清空", "0", "⌫"),
+        )
+        Box(
+            Modifier.weight(1f).fillMaxWidth().padding(bottom = 4.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(
+                Modifier.fillMaxWidth().heightIn(max = 276.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                rows.forEach { rowKeys ->
+                    Row(
+                        Modifier.weight(1f).fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        rowKeys.forEach { key ->
+                            val isAction = key == "清空" || key == "⌫"
+                            val enabled = if (isAction) code.isNotEmpty() else code.length < 6
+                            Surface(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxSize()
+                                    .clip(MaterialTheme.shapes.medium)
+                                    .clickable(enabled = enabled, role = Role.Button) {
+                                        when (key) {
+                                            "清空" -> {
+                                                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                                code = ""
+                                            }
+                                            "⌫" -> {
+                                                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                                if (code.isNotEmpty()) code = code.dropLast(1)
+                                            }
+                                            else -> appendDigit(key)
+                                        }
+                                    },
+                                shape = MaterialTheme.shapes.medium,
+                                color = if (isAction) colors.surfaceContainerHigh else colors.surface,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (isAction) Color.Transparent else colors.outlineVariant,
+                                ),
+                            ) {
+                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = key,
+                                        style = if (isAction) {
+                                            type.labelLarge
+                                        } else {
+                                            type.headlineMedium.copy(
+                                                fontFamily = FontFamily.Monospace,
+                                                fontWeight = FontWeight.SemiBold,
+                                            )
+                                        },
+                                        color = when {
+                                            !enabled -> colors.onSurfaceVariant.copy(alpha = 0.35f)
+                                            isAction -> colors.onSurfaceVariant
+                                            else -> colors.onSurface
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
