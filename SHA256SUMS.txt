@@ -27,9 +27,9 @@ d7a81620109de9ea59971df9f8c210cbdbed7f230de17575996eeed299a7d478  app/app/src/ma
 81b3b3c2f29ba1c48dbbd2c0155f416f103f9256363def618830026afa1dc611  app/app/src/main/java/studio/pudding/ui/PuddingComponents.kt
 f8f6c7d74d0d32df9f96fbb0858f2e3ff2ff9b13b732b6cbb7649f1f378060b3  app/app/src/main/java/studio/pudding/ui/PuddingIcons.kt
 0f3b52065346af79fc84ee733ceeff72f02cf433e5be530687eecd573f4b2694  app/app/src/main/java/studio/pudding/ui/PuddingTheme.kt
-566dd0ebf3cd17cea15f3db215261f5f2af3f4d6774f7d91313c47c92e6ceaaa  app/app/src/main/res/drawable/ic_launcher_background.xml
-a029572fb9509802677874df63d98a0f24d2b98c826903ddf36faa59d0fdd7ab  app/app/src/main/res/drawable/ic_launcher_foreground.xml
-5be2e791ce6600bbe22544faca5ce3af2bf8387ee91045f23cb95d56e28dfef8  app/app/src/main/res/drawable/ic_launcher_monochrome.xml
+3eb19f9a22b082321c43ff8ccd0f0c91008475518baf773461f13eb643b1c821  app/app/src/main/res/drawable/ic_launcher_background.xml
+7c3b4726f7c1b79fd7c878f11d1547789bc802df55d522bd76eecb4a645ef2e5  app/app/src/main/res/drawable/ic_launcher_foreground.xml
+7b2acefd0107d16c3adb884599cca2c51c3a8e7d0c4cbe664fff1112f73b1c9c  app/app/src/main/res/drawable/ic_launcher_monochrome.xml
 f57bbd8c608fd89ae2d1b56a09a57e272a79db68b73a9ca11f5e404712edfa41  app/app/src/main/res/drawable/ic_pudding_notif.xml
 dedb0fe514c061458c45cc224521a9337e590206d0806c2dca600ce385ffca16  app/app/src/main/res/drawable/ic_reply_code.xml
 ada31da9e23f4520f3753e71ca23799a107431473daa3774b6cecac26847260c  app/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml

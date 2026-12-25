@@ -5,31 +5,45 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    <!-- 温润香草奶油布丁底 -->
     <path android:pathData="M0,0 L108,0 L108,108 L0,108 Z">
         <aapt:attr name="android:fillColor">
             <gradient
-                android:endX="98"
-                android:endY="102"
-                android:startX="12"
-                android:startY="6"
+                android:endX="54"
+                android:endY="90"
+                android:startX="54"
+                android:startY="18"
                 android:type="linear">
-                <item android:color="#FF4F8FF7" android:offset="0.0" />
-                <item android:color="#FF2563EB" android:offset="0.55" />
-                <item android:color="#FF1D4ED8" android:offset="1.0" />
+                <item android:color="#FFFFFBEB" android:offset="0.0" />
+                <item android:color="#FFFDE68A" android:offset="1.0" />
             </gradient>
         </aapt:attr>
     </path>
-    <!-- 顶部柔和微光层次 -->
-    <path android:pathData="M54,54 m-54,0 a54,54 0 1,0 108,0 a54,54 0 1,0 -108,0">
+
+    <!-- 焦糖顶盖柔和投影 -->
+    <path
+        android:fillColor="#2492400E"
+        android:pathData="M0,0 L108,0 L108,43 C98,48 89,47 81,42 C73,37.5 67,48 58,48 C49,48 44,38.5 35,43 C26,47.5 18,47 0,42 Z" />
+
+    <!-- 焦糖波浪顶盖 -->
+    <path android:pathData="M0,0 L108,0 L108,41 C98,46 89,45 81,40 C73,35.5 67,46 58,46 C49,46 44,36.5 35,41 C26,45.5 18,45 0,40 Z">
         <aapt:attr name="android:fillColor">
             <gradient
-                android:centerX="32"
-                android:centerY="24"
-                android:gradientRadius="62"
-                android:type="radial">
-                <item android:color="#40FFFFFF" android:offset="0.0" />
-                <item android:color="#00FFFFFF" android:offset="1.0" />
+                android:endX="90"
+                android:endY="46"
+                android:startX="18"
+                android:startY="18"
+                android:type="linear">
+                <item android:color="#FF78350F" android:offset="0.0" />
+                <item android:color="#FFC2410C" android:offset="1.0" />
             </gradient>
         </aapt:attr>
     </path>
+
+    <!-- 顶盖温润高光 -->
+    <path
+        android:pathData="M28,27 C39,23.5 53,23 66,24.5"
+        android:strokeColor="#47FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.6" />
 </vector>
