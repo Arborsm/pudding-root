@@ -233,6 +233,11 @@ object PairingState {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY, true).apply()
     }
 
+    /** 连接时发现密钥不再受信任（撤销过调试授权），清掉标记，界面会退回配对步骤。 */
+    fun clear(context: Context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY).apply()
+    }
+
     fun isPaired(context: Context): Boolean =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY, false)
 }

@@ -58,9 +58,9 @@ class RootEngine(context: Context) {
                     null
                 } catch (e: AdbNotRunning) {
                     onStep(Step.Connecting(null))
-                    Outcome.ConnectionFailed(Outcome.Reason.NOT_RUNNING, "无线调试没有在运行")
+                    Outcome.ConnectionFailed(Outcome.Reason.NOT_RUNNING, detailFor(Outcome.Reason.NOT_RUNNING))
                 } catch (e: AdbUnpaired) {
-                    Outcome.ConnectionFailed(Outcome.Reason.UNPAIRED, "adb 密钥没有和这台手机配对")
+                    Outcome.ConnectionFailed(Outcome.Reason.UNPAIRED, detailFor(Outcome.Reason.UNPAIRED))
                 } catch (e: IOException) {
                     Outcome.ConnectionFailed(Outcome.Reason.IO, e.message ?: e.javaClass.simpleName)
                 } catch (e: InterruptedException) {
@@ -78,7 +78,7 @@ class RootEngine(context: Context) {
                     runScript(shell, onStep)
                 } catch (e: AdbUnpaired) {
                     android.util.Log.e(TAG, "unpaired", e)
-                    Outcome.ConnectionFailed(Outcome.Reason.UNPAIRED, "adb 密钥没有和这台手机配对")
+                    Outcome.ConnectionFailed(Outcome.Reason.UNPAIRED, detailFor(Outcome.Reason.UNPAIRED))
                 } catch (e: IOException) {
                     android.util.Log.e(TAG, "io failure", e)
                     Outcome.ConnectionFailed(Outcome.Reason.IO, e.message ?: e.javaClass.simpleName)
@@ -116,6 +116,14 @@ class RootEngine(context: Context) {
         const val CONNECT_TIMEOUT_MS = 8_000L
         /** 脚本自己最多等 600 秒，再留 60 秒给加冕和验收。 */
         const val SCRIPT_TIMEOUT_MS = 660_000L
+
+        /** 连接失败原因对应的说明；持久化后重新解码也用它。 */
+        fun detailFor(reason: Outcome.Reason): String = when (reason) {
+            Outcome.Reason.NOT_RUNNING -> "无线调试没有在运行"
+            Outcome.Reason.UNPAIRED -> "adb 密钥没有和这台手机配对"
+            Outcome.Reason.TIMEOUT -> "连接超时"
+            Outcome.Reason.IO -> "连接失败"
+        }
 
         /** 退出码含义与 README 的「退出码」一节保持一致。 */
         fun hintFor(rc: Int, lines: List<String>): String = when (rc) {

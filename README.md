@@ -23,7 +23,7 @@
 | `termux/scan_ports.py` | `~/scan_ports.py` | `755` | 单进程非阻塞端口扫描（仅标准库） |
 | `device/pudding-root.sh` | `/data/local/tmp/pudding-root.sh` | `755` | 设备端主流程（以 uid 2000 shell 运行） |
 | `device/timer-pudding` | `/data/local/tmp/timer-pudding` | `755` | aarch64 静态 exploit 二进制，已内置 `ko_patch` |
-| `device/cve98260-app/kernelsu-<ver>.ko` | `/data/local/tmp/cve98260-app/` | `644` | KernelSU 官方 LKM（`lkm-aarch64-android16-6.12`），可同时放多个版本，脚本自动选用版本最高的一个（当前带 v3.3.1、v3.3.2） |
+| `device/cve98260-app/kernelsu-<ver>.ko` | `/data/local/tmp/cve98260-app/` | `644` | KernelSU 官方 LKM（`lkm-aarch64-android16-6.12`），可同时放多个版本，脚本自动选用版本最高的一个（当前带 v3.3.2） |
 | `device/cve98260-app/kernelsu-<ver>.ko.und` | 同上 | `644` | 该 LKM 的未定义符号清单（缓存；缺失时脚本会现场解析 LKM） |
 | `device/cve98260-app/ksud-<ver>` | 同上 | `755` | 与该 LKM 同版本的 ksud（APK 内 `lib/arm64-v8a/libksud.so`）。内核模块与 ksud 的 UAPI 版本必须一致 |
 | `device/cve98260-app/syms.txt` | `/data/local/tmp/cve98260-app/syms.txt` | `644` | 本机内核**完整** kallsyms（126,592 个符号，5.9 MB），从 boot.img 提取；与 KernelSU 版本无关，任何版本 LKM 引用的符号都能解析 |
@@ -165,7 +165,7 @@ su -c 'cp /data/local/tmp/cve98260-app/ksud-3.3.2 /data/adb/ksud && chmod 755 /d
 
 它在本机早已就位且**重启后仍然保留**。首次运行 `timer-pudding` 时，模块加载后会自动执行 `/data/adb/ksud install`，由它建立 `/data/adb/ksu/bin/su` 和系统 `su`。
 
-之后若包里的 LKM 升级了版本，`pudding-root.sh` 在**本次 plant 新加载模块**后会把 `/data/adb/ksud` 换成同版本并重跑 `install`（内核模块与 ksud 的 UAPI 版本必须一致：3.3.1=uapi 5，3.3.2=uapi 7）。若本 boot 早已 root（模块是之前加载的，版本未知），脚本不会动 ksud。
+之后若包里的 LKM 升级了版本，`pudding-root.sh` 在**本次 plant 新加载模块**后会把 `/data/adb/ksud` 换成同版本并重跑 `install`（内核模块与 ksud 的 UAPI 版本必须一致）。若本 boot 早已 root（模块是之前加载的，版本未知），脚本不会动 ksud。
 
 :::note
 「无线调试」开关显示为开启，不代表端口在监听。撤销 USB 调试授权会同时清掉已配对的密钥并停掉无线调试；之后即使开关仍显示开启，脚本也会扫不到端口。此时先关闭再打开无线调试；仍然失败，就在「无线调试 → 使用配对码配对设备」里重新配对。
@@ -206,11 +206,9 @@ cd app
 gradle assembleDebug
 ```
 
-APK 在 `app/app/build/outputs/apk/debug/` 下。装上后：
+APK 在 `app/app/build/outputs/apk/debug/` 下。安装后主按钮会随进度切换：打开无线调试 → 开始配对 → 下载并安装管理器 → 获取 root；缺少前置条件时不会启动脚本。配对码仍在通知栏输入，管理器从官方最新发行版下载（需要联网）。
 
-1. 点「开始配对」，按提示在通知栏输入六位配对码；
-2. 管理器未安装时点「安装 KernelSU 管理器」，App 从 KernelSU 官方最新发行版下载 APK 并交给系统安装器（需要联网）；
-3. 点「获取 root」。App 会把 `device/` 下的脚本、exploit、LKM 与符号表打包进 APK，运行时按 SHA-256 增量部署到 `/data/local/tmp`，不需要 Termux。
+App 会把 `device/` 下的脚本、exploit、LKM 与符号表打包进 APK，运行时按 SHA-256 增量部署到 `/data/local/tmp`，不需要 Termux。运行结果只在本次开机内显示，重启后清空。
 
 下载失败（无网络、GitHub 不可达）时改走 Termux 路线，或先在 PC 上运行 `tools/update-kernelsu.py` 再手动安装 `manager/KernelSU.apk`。
 

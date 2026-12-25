@@ -5,7 +5,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
-import dev.arborsm.puddingroot.root.RootEngine
 
 /** 本机当前状态。全部来自普通 app 能读到的公开信息。 */
 data class DeviceState(
@@ -21,6 +20,11 @@ object Status {
 
     /** adb_wifi_enabled 不在公开常量里，按字符串读；读不到当作未开启。 */
     private const val KEY_ADB_WIFI = "adb_wifi_enabled"
+
+    /** 本次开机的序号；用来丢弃上一次开机留下的运行结果。 */
+    fun bootCount(context: Context): Int = runCatching {
+        Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT)
+    }.getOrDefault(-1)
 
     fun read(context: Context): DeviceState {
         val wifi = Settings.Global.getInt(context.contentResolver, KEY_ADB_WIFI, 0) == 1
@@ -51,11 +55,4 @@ object Status {
         true
     }.getOrElse { false }
 
-    /** 给界面用的一句话状态。 */
-    fun summary(lastOutcome: RootEngine.Outcome?): String = when (lastOutcome) {
-        is RootEngine.Outcome.Success -> "本次开机 root 可用"
-        is RootEngine.Outcome.ScriptFailed -> RootEngine.hintFor(lastOutcome.rc, lastOutcome.log)
-        is RootEngine.Outcome.ConnectionFailed -> lastOutcome.detail
-        null -> "尚未运行"
-    }
 }
