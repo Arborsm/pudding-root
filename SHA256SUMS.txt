@@ -18,10 +18,10 @@ f5cabcfb45faad4df2aa57e88053be9f6c7e0dcb70b41e9c21d117481816b4dd  app/app/src/ma
 9cc5d0873b1f2a413b3739a2ce0422067b16263e4e9dcec2f73f07bcc31f42a1  app/app/src/main/java/dev/arborsm/puddingroot/adb/ShellSession.kt
 28a38cfee299082df930f7a35f795bdb7148a425488bc1458989e644e62d93cd  app/app/src/main/java/dev/arborsm/puddingroot/manager/ManagerRelease.kt
 af0196115a5c5762a2c9672b4213311d4997f9e112d86ed440996c67e30b2d5d  app/app/src/main/java/dev/arborsm/puddingroot/notify/LiveIsland.kt
-6229e7b2d6b351e03e78803c261d871435c4a516daaaeabd0dd6087b6b6433c1  app/app/src/main/java/dev/arborsm/puddingroot/pairing/PairingService.kt
+f9fc3caa95026d014b36f843e0380979431ec2e785c661c87b750282f749b73e  app/app/src/main/java/dev/arborsm/puddingroot/pairing/PairingService.kt
 ce2b08d685c624085574be4a7150e3954adcae163a5380fdcecfa3922f8b8628  app/app/src/main/java/dev/arborsm/puddingroot/root/RootEngine.kt
-436fdffeea6ad65938b77d4d7dca2317449cc3f8f5e072d0d9ed17708651379b  app/app/src/main/java/dev/arborsm/puddingroot/ui/MainScreen.kt
-50f7854af5d254cbdd2b6b16e1a0d32e4d1cfab12f9ac59cbfdce9358a764086  app/app/src/main/java/dev/arborsm/puddingroot/ui/MainViewModel.kt
+dea9280a8bae43dbd24b3da074f547e760b61e277c4c6acfbc223929824a8771  app/app/src/main/java/dev/arborsm/puddingroot/ui/MainScreen.kt
+18954d158afb5db78b2b5341495fe27893f0dc8fd84c41177a142f688d85e219  app/app/src/main/java/dev/arborsm/puddingroot/ui/MainViewModel.kt
 2514dc6e53e2dc30c25d95372427c53410f075f650037706800595305f97c5f8  app/app/src/main/java/dev/arborsm/puddingroot/ui/Status.kt
 7d1205d23887a87f0982897349118357a5765b53d6646079c33aab069eafe889  app/app/src/main/java/dev/arborsm/puddingroot/update/AppUpdate.kt
 81b3b3c2f29ba1c48dbbd2c0155f416f103f9256363def618830026afa1dc611  app/app/src/main/java/studio/pudding/ui/PuddingComponents.kt

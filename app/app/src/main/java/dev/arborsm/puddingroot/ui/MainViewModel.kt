@@ -580,6 +580,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         refresh()
     }
 
+    /** 分屏 / 小窗模式下直接在应用内提交六位配对码。 */
+    fun submitPairingCode(code: String) {
+        val port = (_state.value.pairingStatus as? PairingStatus.PortFound)?.port ?: return
+        val digits = code.filter { it.isDigit() }
+        if (digits.length != 6) return
+        PairingService.submitCode(getApplication(), port, digits)
+    }
+
     fun clearMessage() {
         PairingService.clearResult()
         _state.update { it.copy(message = null) }

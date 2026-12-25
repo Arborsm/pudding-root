@@ -46,12 +46,15 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -85,6 +88,8 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -523,12 +528,44 @@ private fun HomeTab(
 
             // 紧凑指标胶囊或上下文辅助操作
             when {
-                stage == Stage.PAIRING -> Row(
-                    horizontalArrangement = Arrangement.spacedBy(PuddingSpace.small),
-                    verticalAlignment = Alignment.CenterVertically,
+                stage == Stage.PAIRING -> Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    InlineChipAction("配对步骤", colors.primary, onClick = onShowPairingHelp)
-                    InlineChipAction("取消配对", colors.onSurfaceVariant) { vm.cancelPairing() }
+                    // 若用户在分屏或小米小窗下并排操作，发现端口后可直接在本界面输 6 位码，免下拉通知
+                    if (state.pairingStatus is PairingStatus.PortFound) {
+                        var inlineCode by remember { mutableStateOf("") }
+                        OutlinedTextField(
+                            value = inlineCode,
+                            onValueChange = { input ->
+                                val digits = input.filter { it.isDigit() }.take(6)
+                                inlineCode = digits
+                                if (digits.length == 6) vm.submitPairingCode(digits)
+                            },
+                            modifier = Modifier.widthIn(max = 220.dp),
+                            placeholder = { Text("分屏/小窗直接输 6 位码") },
+                            singleLine = true,
+                            textStyle = type.titleMedium.copy(
+                                fontFamily = FontFamily.Monospace,
+                                letterSpacing = 4.sp,
+                                textAlign = TextAlign.Center,
+                            ),
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Number,
+                                imeAction = ImeAction.Done,
+                            ),
+                            keyboardActions = KeyboardActions(
+                                onDone = { if (inlineCode.length == 6) vm.submitPairingCode(inlineCode) },
+                            ),
+                        )
+                    }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(PuddingSpace.small),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        InlineChipAction("配对步骤", colors.primary, onClick = onShowPairingHelp)
+                        InlineChipAction("取消配对", colors.onSurfaceVariant) { vm.cancelPairing() }
+                    }
                 }
 
                 stage == Stage.PAIR_REQUIRED -> InlineChipAction("查看配对步骤指南", colors.primary, onClick = onShowPairingHelp)

@@ -16,7 +16,6 @@ import dev.arborsm.puddingroot.MainActivity
 import dev.arborsm.puddingroot.R
 import dev.arborsm.puddingroot.adb.LocalAdb
 import dev.arborsm.puddingroot.adb.PortDiscovery
-import dev.arborsm.puddingroot.notify.LiveIsland
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -88,13 +87,20 @@ class PairingService : Service() {
                 if (port > 0 && code.isNotEmpty()) {
                     pair(code, port)
                 } else {
-                    cancelInputNotification()
+                    flushAndCancelInputNotification()
                     startForegroundWithType(waitingNotification())
+                }
+            }
+            ACTION_SUBMIT_CODE -> {
+                val code = intent.getStringExtra(KEY_CODE)?.trim().orEmpty()
+                val port = intent.getIntExtra(KEY_PORT, -1)
+                if (port > 0 && code.isNotEmpty()) {
+                    pair(code, port)
                 }
             }
             ACTION_STOP -> {
                 searchJob?.cancel()
-                cancelInputNotification()
+                flushAndCancelInputNotification()
                 _status.value = PairingStatus.Idle
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
@@ -107,7 +113,7 @@ class PairingService : Service() {
 
     private fun startSearch() {
         searchJob?.cancel()
-        cancelInputNotification()
+        flushAndCancelInputNotification()
         _status.value = PairingStatus.Searching
         startForegroundWithType(waitingNotification())
         searchJob = scope.launch {
@@ -117,12 +123,11 @@ class PairingService : Service() {
             if (port == null) {
                 val msg = getString(R.string.pair_timeout)
                 _status.value = PairingStatus.Failed(msg)
-                postThenStop(msg)
+                postFailureThenStop(msg)
             } else {
-                // 1) 前台服务通知留在超级岛提示「已发现端口」，不绑 Activity 跳转，绝不顶掉设置的配对弹窗
-                // 2) 另发一条全新的 MessagingStyle + RemoteInput 高优先级消息通知，触发 HyperOS 悬浮快捷回复横幅
+                // 发现端口：发一条全新非 ongoing 的 MessagingStyle 快捷回复通知（HyperOS 才易自动消掉）
                 _status.value = PairingStatus.PortFound(port)
-                startForegroundWithType(islandPortFoundNotification(port))
+                startForegroundWithType(waitingNotification("已发现配对端口（$port）"))
                 postInputNotification(port)
             }
         }
@@ -130,7 +135,8 @@ class PairingService : Service() {
 
     private fun pair(code: String, port: Int) {
         searchJob?.cancel()
-        cancelInputNotification()
+        // 立刻用 setTimeoutAfter(1) + cancel 刷掉 HyperOS 上容易残留的 RemoteInput 回复通知
+        flushAndCancelInputNotification()
         _status.value = PairingStatus.Working
         startForegroundWithType(workingNotification())
         scope.launch {
@@ -140,34 +146,50 @@ class PairingService : Service() {
             if (ok) {
                 PairingState.markPaired(applicationContext)
                 _status.value = PairingStatus.Succeeded
-                // 趁前台服务与通知回复的 BAL 豁免窗口有效，配对成功后自动跳回应用
+                // 成功时彻底清掉所有配对通知，不残留任何横幅，并尝试直接拉回 App
+                clearAllPairingNotifications()
                 bringAppToFront()
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
             } else {
-                _status.value = PairingStatus.Failed(getString(R.string.pair_fail))
+                val msg = getString(R.string.pair_fail)
+                _status.value = PairingStatus.Failed(msg)
+                postFailureThenStop(msg)
             }
-            postThenStop(getString(if (ok) R.string.pair_ok else R.string.pair_fail))
         }
     }
 
-    private fun cancelInputNotification() {
+    /**
+     * HyperOS 已知特性：对激活中的 RemoteInput 通知直接 cancel 有时会残留视图。
+     * 先用同 ID 更新一条 1ms 自动超时的非 ongoing 通知强制刷新 SystemUI，再 cancel。
+     */
+    private fun flushAndCancelInputNotification() {
         runCatching {
-            getSystemService(NotificationManager::class.java).cancel(NOTIF_INPUT_ID)
+            val nm = getSystemService(NotificationManager::class.java)
+            val flush = Notification.Builder(this, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_pudding_notif)
+                .setContentTitle("正在处理配对…")
+                .setOngoing(false)
+                .setOnlyAlertOnce(true)
+                .setTimeoutAfter(1L)
+                .build()
+            nm.notify(NOTIF_INPUT_ID, flush)
+            nm.cancel(NOTIF_INPUT_ID)
         }
     }
 
-    private fun bringAppToFront() {
-        val intent = Intent(this, MainActivity::class.java).apply {
-            addFlags(
-                Intent.FLAG_ACTIVITY_NEW_TASK or
-                    Intent.FLAG_ACTIVITY_SINGLE_TOP or
-                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                    Intent.FLAG_ACTIVITY_REORDER_TO_FRONT,
-            )
+    private fun clearAllPairingNotifications() {
+        flushAndCancelInputNotification()
+        runCatching {
+            val nm = getSystemService(NotificationManager::class.java)
+            nm.cancel(NOTIF_ID)
+            nm.cancel(NOTIF_INPUT_ID)
+            nm.cancel(NOTIF_RESULT_ID)
         }
-        runCatching { startActivity(intent) }
     }
 
-    private fun postThenStop(text: String) {
+    private fun postFailureThenStop(text: String) {
+        flushAndCancelInputNotification()
         stopForeground(STOP_FOREGROUND_REMOVE)
         val tap = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java),
@@ -181,8 +203,20 @@ class PairingService : Service() {
             .setAutoCancel(true)
             .setTimeoutAfter(RESULT_DISMISS_MS)
             .build()
-        runCatching { getSystemService(NotificationManager::class.java).notify(NOTIF_ID + 1, notification) }
+        runCatching { getSystemService(NotificationManager::class.java).notify(NOTIF_RESULT_ID, notification) }
         stopSelf()
+    }
+
+    private fun bringAppToFront() {
+        val intent = Intent(this, MainActivity::class.java).apply {
+            addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    Intent.FLAG_ACTIVITY_REORDER_TO_FRONT,
+            )
+        }
+        runCatching { startActivity(intent) }
     }
 
     private fun startForegroundWithType(notification: Notification) {
@@ -201,62 +235,24 @@ class PairingService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT
         }
 
-    private fun waitingNotification(): Notification {
+    private fun waitingNotification(title: String = getString(R.string.pair_searching)): Notification {
         val stop = PendingIntent.getService(
             this, REQ_STOP,
             Intent(this, PairingService::class.java).setAction(ACTION_STOP),
             flags(mutable = false),
         )
-        val builder = Notification.Builder(this, CHANNEL_ID)
+        return Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_pudding_notif)
-            .setContentTitle(getString(R.string.pair_searching))
-            .setContentText("请在设置里点「使用配对码配对设备」")
+            .setContentTitle(title)
+            .setContentText("保持设置里的配对码弹窗打开")
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .addAction(Notification.Action.Builder(null, getString(R.string.pair_cancel), stop).build())
-        LiveIsland.applyIsland(
-            context = this,
-            builder = builder,
-            chipText = "等端口",
-            title = "等待配对端口",
-            subtitle = "打开配对码弹窗",
-        )
-        return builder.build()
+            .build()
     }
 
     /**
-     * 超级岛状态通知：仅提示「已找到端口，下拉输码」，不绑定 Activity 点击事件，
-     * 避免误点超级岛切走焦点、顶掉系统设置的配对码弹窗。
-     */
-    private fun islandPortFoundNotification(port: Int): Notification {
-        val stop = PendingIntent.getService(
-            this, REQ_STOP,
-            Intent(this, PairingService::class.java).setAction(ACTION_STOP),
-            flags(mutable = false),
-        )
-        val builder = Notification.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_pudding_notif)
-            .setContentTitle("已发现配对端口（$port）")
-            .setContentText("请保持设置弹窗打开，在下方快捷回复通知输入六位配对码")
-            .setOngoing(true)
-            .setOnlyAlertOnce(true)
-            .addAction(Notification.Action.Builder(null, getString(R.string.pair_cancel), stop).build())
-        LiveIsland.applyIsland(
-            context = this,
-            builder = builder,
-            chipText = "已找端口",
-            title = "已发现配对端口",
-            subtitle = "端口 $port · 下拉输码",
-            accentColor = 0xFF10B981.toInt(),
-        )
-        return builder.build()
-    }
-
-    /**
-     * 独立的聊天风格快捷回复通知（MessagingStyle + RemoteInput）：
-     * - 作为全新通知发送（不复用前台服务 ID），开启悬浮通知后会直接弹出顶部横幅；
-     * - 使用 MessagingStyle + SEMANTIC_ACTION_REPLY，适配 HyperOS 的消息快捷回复样式；
-     * - 全程由 SystemUI 托管输入，完全不会顶掉系统设置里的配对码对话框。
+     * 独立的聊天风格快捷回复通知（非 ongoing，回复后可被 HyperOS 立即彻底清除）。
      */
     private fun postInputNotification(port: Int) {
         val remoteInput = RemoteInput.Builder(KEY_CODE)
@@ -288,7 +284,8 @@ class PairingService : Service() {
             .setContentText("端口 $port · 点「输入配对码」填写六位数")
             .setCategory(Notification.CATEGORY_MESSAGE)
             .setStyle(msgStyle)
-            .setOngoing(true)
+            .setOngoing(false)
+            .setAutoCancel(true)
             .setOnlyAlertOnce(false)
             .addAction(inlineReplyAction)
             .build()
@@ -297,25 +294,17 @@ class PairingService : Service() {
         }
     }
 
-    private fun workingNotification(): Notification {
-        val builder = Notification.Builder(this, CHANNEL_ID)
+    private fun workingNotification(): Notification =
+        Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_pudding_notif)
             .setContentTitle(getString(R.string.pair_working))
             .setContentText("正在建立无线调试信任…")
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-        LiveIsland.applyIsland(
-            context = this,
-            builder = builder,
-            chipText = "配对中",
-            title = "正在配对",
-            subtitle = "验证六位配对码",
-        )
-        return builder.build()
-    }
+            .build()
 
     override fun onDestroy() {
-        cancelInputNotification()
+        flushAndCancelInputNotification()
         if (_status.value.active) {
             _status.value = PairingStatus.Idle
         }
@@ -326,15 +315,17 @@ class PairingService : Service() {
     companion object {
         private const val CHANNEL_ID = "pairing_v2"
         private const val NOTIF_ID = 1001
+        private const val NOTIF_RESULT_ID = 1004
         private const val NOTIF_INPUT_ID = 1003
         private const val REQ_REPLY = 1
         private const val REQ_STOP = 2
         private const val ACTION_REPLY = "dev.arborsm.puddingroot.action.PAIRING_REPLY"
+        private const val ACTION_SUBMIT_CODE = "dev.arborsm.puddingroot.action.PAIRING_SUBMIT_CODE"
         private const val ACTION_STOP = "dev.arborsm.puddingroot.action.PAIRING_STOP"
         private const val KEY_CODE = "pairing_code"
         private const val KEY_PORT = "pairing_port"
         private const val WAIT_MS = 120_000L
-        private const val RESULT_DISMISS_MS = 8_000L
+        private const val RESULT_DISMISS_MS = 6_000L
 
         private val _status = MutableStateFlow<PairingStatus>(PairingStatus.Idle)
         val status: StateFlow<PairingStatus> = _status.asStateFlow()
@@ -353,6 +344,17 @@ class PairingService : Service() {
                 )
             }.onFailure {
                 _status.value = PairingStatus.Failed("无法启动配对服务：${it.message ?: it.javaClass.simpleName}")
+            }
+        }
+
+        fun submitCode(context: Context, port: Int, code: String) {
+            runCatching {
+                context.startForegroundService(
+                    Intent(context, PairingService::class.java)
+                        .setAction(ACTION_SUBMIT_CODE)
+                        .putExtra(KEY_PORT, port)
+                        .putExtra(KEY_CODE, code),
+                )
             }
         }
 
