@@ -54,6 +54,16 @@
             </intent-filter>
         </activity>
 
+        <!-- 从超级岛或通知一键弹出的透明配对码输入框（底层设置保持可见，不中断配对端口） -->
+        <activity
+            android:name=".pairing.PairCodeDialogActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTop"
+            android:taskAffinity=""
+            android:theme="@style/Theme.PuddingPairDialog"
+            android:windowSoftInputMode="stateAlwaysVisible|adjustResize" />
+
         <!-- 配对：发现配对端口，并在通知里让用户输入配对码 -->
         <service
             android:name=".pairing.PairingService"

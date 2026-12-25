@@ -43,6 +43,7 @@ object LiveIsland {
         progressPercent: Int? = null,
         indeterminate: Boolean = false,
         applyProgressStyle: Boolean = false,
+        islandActions: List<Notification.Action> = emptyList(),
     ) {
         if (Build.VERSION.SDK_INT >= 36) {
             builder.setRequestPromotedOngoing(true)
@@ -146,6 +147,9 @@ object LiveIsland {
                 putBundle("miui.focus.pics", pics)
                 putString("miui.focus.param", param.toString())
                 putString("miui.focus.ticker", chipText)
+                if (islandActions.isNotEmpty()) {
+                    putParcelableArray("miui.focus.actions", islandActions.toTypedArray())
+                }
             }
             builder.addExtras(extras)
         }

@@ -3,4 +3,15 @@
     <style name="Theme.PuddingRoot" parent="@android:style/Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/pudding_background</item>
     </style>
+
+    <!-- 透明弹窗主题：从超级岛/通知打开输入配对码时，保持底层系统设置可见且不触发 onStop -->
+    <style name="Theme.PuddingPairDialog" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowContentOverlay">@null</item>
+        <item name="android:backgroundDimEnabled">true</item>
+        <item name="android:backgroundDimAmount">0.25</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
 </resources>
