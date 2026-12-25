@@ -81,6 +81,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         /** 用户偏好设置。 */
         val keepScreenOn: Boolean = true,
         val autoOpenManager: Boolean = false,
+        val autoDisableWireless: Boolean = true,
         val liveIslandEnabled: Boolean = true,
         val autoCheckUpdates: Boolean = true,
         val themeMode: ThemeMode = ThemeMode.SYSTEM,
@@ -101,10 +102,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             get() = when {
                 busy -> Stage.RUNNING
                 pairing -> Stage.PAIRING
+                outcome is RootEngine.Outcome.Success -> Stage.DONE
                 !device.wirelessDebuggingEnabled -> Stage.WIRELESS_OFF
                 !everPaired -> Stage.PAIR_REQUIRED
                 !device.managerInstalled -> Stage.MANAGER_REQUIRED
-                outcome is RootEngine.Outcome.Success -> Stage.DONE
                 else -> Stage.READY
             }
     }
@@ -132,6 +133,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             outcome = if (savedThisBoot) decodeOutcome(prefs.getString(KEY_LAST_OUTCOME, null), savedLog) else null,
             keepScreenOn = prefs.getBoolean(KEY_PREF_KEEP_SCREEN_ON, true),
             autoOpenManager = prefs.getBoolean(KEY_PREF_AUTO_OPEN_MANAGER, false),
+            autoDisableWireless = prefs.getBoolean(KEY_PREF_AUTO_DISABLE_WIRELESS, true),
             liveIslandEnabled = prefs.getBoolean(KEY_PREF_LIVE_ISLAND, true),
             autoCheckUpdates = prefs.getBoolean(KEY_PREF_AUTO_CHECK_UPDATES, true),
             permissionsHintDismissed = prefs.getBoolean(KEY_PERM_HINT_DISMISSED, false),
@@ -298,7 +300,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
             try {
                 var lastIslandChip = "连接中"
-                val outcome = engine.run { step ->
+                val outcome = engine.run(
+                    disableWirelessOnSuccess = _state.value.autoDisableWireless,
+                ) { step ->
                     when (step) {
                         is RootEngine.Step.Connecting -> {
                             val label = if (step.port != null) "连接无线调试（端口 ${step.port}）" else "正在发现无线调试端口"
@@ -487,6 +491,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(autoOpenManager = enabled) }
     }
 
+    fun setAutoDisableWireless(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_PREF_AUTO_DISABLE_WIRELESS, enabled).apply()
+        _state.update { it.copy(autoDisableWireless = enabled) }
+    }
+
     fun setLiveIslandEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_PREF_LIVE_ISLAND, enabled).apply()
         _state.update { it.copy(liveIslandEnabled = enabled) }
@@ -653,6 +662,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         private const val KEY_LAST_BOOT_EPOCH = "last_boot_epoch"
         private const val KEY_PREF_KEEP_SCREEN_ON = "pref_keep_screen_on"
         private const val KEY_PREF_AUTO_OPEN_MANAGER = "pref_auto_open_manager"
+        private const val KEY_PREF_AUTO_DISABLE_WIRELESS = "pref_auto_disable_wireless"
         private const val KEY_PREF_LIVE_ISLAND = "pref_live_island"
         private const val KEY_PREF_AUTO_CHECK_UPDATES = "pref_auto_check_updates"
         private const val KEY_PREF_THEME_MODE = "pref_theme_mode"

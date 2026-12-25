@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- P3-1 · 三层严格不重叠柔光白折带「P」+ 真透明内孔（74% 标准桌面光学比例） -->
+    <!-- 底层 42% 白：右下顺滑托弧 -->
+    <path
+        android:fillColor="#6BFFFFFF"
+        android:pathData="M37.6,80.6 C52.0,74.8 66.5,74.2 77.49,66.49 A26.6,26.6 0 0,1 54,80.6 Z" />
+
+    <!-- 中层 70% 白：内环本体 + evenOdd 真透明 P 孔 -->
+    <path
+        android:fillColor="#B3FFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M37.6,80.6 L37.6,54 C37.6,43.2 44.2,35.8 54.6,35.8 C67.2,35.8 78.8,41.6 80.6,54 A26.6,26.6 0 0,1 77.49,66.49 C66.5,74.2 52.0,74.8 37.6,80.6 Z M49.0,60.4 C47.8,60.4 47.2,59.8 47.2,58.6 L47.2,52.8 A7.6,7.6 0 1,1 54.8,60.4 Z" />
+
+    <!-- 顶层 100% 纯白：外拱与左侧立柱 -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M30.8,80.6 C28.8,80.6 27.4,79.2 27.4,77.2 L27.4,54 A26.6,26.6 0 0,1 80.6,54 C78.8,41.6 67.2,35.8 54.6,35.8 C44.2,35.8 37.6,43.2 37.6,54 L37.6,80.6 Z" />
+</vector>

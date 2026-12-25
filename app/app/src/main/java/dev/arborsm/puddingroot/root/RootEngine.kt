@@ -47,7 +47,10 @@ class RootEngine(context: Context) {
 
     fun isBusy() = busy
 
-    suspend fun run(onStep: (Step) -> Unit): Outcome {
+    suspend fun run(
+        disableWirelessOnSuccess: Boolean = false,
+        onStep: (Step) -> Unit,
+    ): Outcome {
         check(!busy) { "already running" }
         busy = true
         log.clear()
@@ -77,7 +80,11 @@ class RootEngine(context: Context) {
                     AssetDeployer(assets, shell).deploy { p ->
                         onStep(Step.Deploying(p.name, p.skipped, p.index, p.total))
                     }
-                    runScript(shell, onStep)
+                    val outcome = runScript(shell, onStep)
+                    if (outcome is Outcome.Success && disableWirelessOnSuccess) {
+                        disableWirelessDebugging(shell, onStep)
+                    }
+                    outcome
                 } catch (e: AdbUnpaired) {
                     android.util.Log.e(TAG, "unpaired", e)
                     Outcome.ConnectionFailed(Outcome.Reason.UNPAIRED, detailFor(Outcome.Reason.UNPAIRED))
@@ -93,6 +100,19 @@ class RootEngine(context: Context) {
             busy = false
             withContext(Dispatchers.IO) { runCatching { adb.disconnect() } }
         }
+    }
+
+    private fun disableWirelessDebugging(shell: ShellSession, onStep: (Step) -> Unit) {
+        // 关闭 adb_wifi_enabled 后本机无线调试监听会立刻断开，IOException 属预期行为
+        runCatching {
+            shell.run(
+                "su -c 'settings put global adb_wifi_enabled 0' >/dev/null 2>&1 || settings put global adb_wifi_enabled 0 >/dev/null 2>&1",
+                4_000,
+            )
+        }
+        val line = "[*] 已自动关闭无线调试"
+        log += line
+        onStep(Step.Running(line))
     }
 
     private fun runScript(shell: ShellSession, onStep: (Step) -> Unit): Outcome {

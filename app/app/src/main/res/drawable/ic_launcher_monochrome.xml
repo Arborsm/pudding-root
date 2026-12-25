@@ -4,9 +4,9 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- A2 · 雕塑折带几何 P 单色主题层（适配 Android 13+ / HyperOS 莫奈取色） -->
+    <!-- P3-1 · 单色主题层（Android 13+ / HyperOS 莫奈取色） -->
     <path
         android:fillColor="#FFFFFFFF"
         android:fillType="evenOdd"
-        android:pathData="M29,80 C28.2,80 27.6,79.4 27.6,78.6 L27.6,54 C27.6,39.4 39.4,27.6 54,27.6 C68.6,27.6 80.4,39.4 80.4,54 C80.4,68.6 68.6,80.4 54,80.4 L29,80 Z M47.5,45.5 L47.5,61 L55,61 C59.3,61 62.6,57.6 62.6,53.2 C62.6,48.9 59.3,45.5 55,45.5 Z" />
+        android:pathData="M30.8,80.6 C28.8,80.6 27.4,79.2 27.4,77.2 L27.4,54 A26.6,26.6 0 1,1 54,80.6 Z M49.0,60.4 C47.8,60.4 47.2,59.8 47.2,58.6 L47.2,52.8 A7.6,7.6 0 1,1 54.8,60.4 Z" />
 </vector>

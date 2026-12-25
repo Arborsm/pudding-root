@@ -190,7 +190,6 @@ fun MainScreen(
             onOpenPromoted = { vm.openPromotedNotificationSettings() },
             onOpenBackgroundStart = { vm.openBackgroundStartSettings() },
             onOpenUnknownSources = { vm.openUnknownAppSourcesSettings() },
-            onOpenFloatNotificationSettings = { vm.openNotificationSettings() },
             onDismiss = { showPermissionsGuide = false },
         )
     }
@@ -198,10 +197,10 @@ fun MainScreen(
     if (showRepairDialog) {
         AlertDialog(
             onDismissRequest = { showRepairDialog = false },
-            title = { Text("重新配对无线调试？") },
+            title = { Text("重新配对？") },
             text = {
                 Text(
-                    "通常只需配对一次。如果之前撤销过 USB 调试授权或始终连不上无线调试，可以重新配对。",
+                    "撤销过调试授权或连不上时可重新配对。",
                     style = MaterialTheme.typography.bodyMedium,
                 )
             },
@@ -424,8 +423,8 @@ private fun HomeTab(
                 )
             } else if (!veryCompact && !state.permissions.allGranted && !state.permissionsHintDismissed && state.message == null) {
                 CompactBanner(
-                    text = "还有 ${state.permissions.missingCount} 项推荐权限未开启",
-                    actionLabel = "去引导",
+                    text = "${state.permissions.missingCount} 项权限未开启",
+                    actionLabel = "开启",
                     tint = colors.primary,
                     onAction = onOpenPermissionsGuide,
                     onDismiss = { vm.dismissPermissionsHint() },
@@ -479,21 +478,33 @@ private fun HomeTab(
                     Column(
                         Modifier.padding(horizontal = 10.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 5.dp),
                     ) {
                         Text(
                             homeTitle(stage, state.needsReboot, state.managerPhase != null, state.pairingStatus),
                             style = if (compact) type.titleMedium else type.titleLarge,
                             textAlign = TextAlign.Center,
                         )
-                        Text(
-                            homeDesc(stage, state.needsReboot, state.managerPhase != null, state.pairingStatus, state.phase, state.managerPhase, state.outcome, state.device.wirelessDebuggingEnabled),
-                            style = if (compact) type.bodySmall else type.bodyMedium,
-                            color = colors.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                            maxLines = if (compact) 2 else 3,
-                            overflow = TextOverflow.Ellipsis,
+                        val desc = homeDesc(
+                            stage,
+                            state.needsReboot,
+                            state.managerPhase != null,
+                            state.pairingStatus,
+                            state.phase,
+                            state.managerPhase,
+                            state.outcome,
+                            state.device.wirelessDebuggingEnabled,
                         )
+                        if (desc != null) {
+                            Text(
+                                desc,
+                                style = if (compact) type.bodySmall else type.bodyMedium,
+                                color = colors.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
 
@@ -509,7 +520,7 @@ private fun HomeTab(
                         InlineChipAction("取消配对", colors.onSurfaceVariant) { vm.cancelPairing() }
                     }
 
-                    stage == Stage.PAIR_REQUIRED -> InlineChipAction("查看配对步骤指南", colors.primary, onClick = onShowPairingHelp)
+                    stage == Stage.PAIR_REQUIRED -> InlineChipAction("配对步骤", colors.primary, onClick = onShowPairingHelp)
 
                     stage == Stage.READY && state.outcome is RootEngine.Outcome.ConnectionFailed -> Row(
                         horizontalArrangement = Arrangement.spacedBy(PuddingSpace.small),
@@ -1161,10 +1172,7 @@ private fun LogsTab(state: MainViewModel.UiState) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("运行日志", Modifier.semantics { heading() }, style = type.headlineLarge)
-                Text("仅保留本次开机最近一次记录", style = type.bodySmall, color = colors.onSurfaceVariant)
-            }
+            Text("日志", Modifier.semantics { heading() }, style = type.headlineLarge)
             if (state.log.isNotEmpty()) {
                 Surface(
                     modifier = Modifier
@@ -1224,7 +1232,7 @@ private fun LogsTab(state: MainViewModel.UiState) {
             if (filteredLines.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(
-                        if (state.log.isEmpty()) "运行后日志会显示在这里" else "当前筛选下暂无记录",
+                        if (state.log.isEmpty()) "暂无日志" else "当前筛选下无记录",
                         style = type.bodyMedium,
                         color = colors.onSurfaceVariant,
                     )
@@ -1310,18 +1318,13 @@ private fun SettingsTab(
             }
         }
 
-        // ---- 权限与 HyperOS 适配 ----
-        SettingsSectionHeader("权限与 HyperOS 适配")
+        // ---- 权限与显示 ----
+        SettingsSectionHeader("权限与显示")
         SettingsCard {
             SettingsRow(
                 icon = PuddingIcon.Shield,
                 iconHighlight = !state.permissions.allGranted,
-                title = "权限引导（HyperOS 完整体验）",
-                subtitle = if (state.permissions.allGranted) {
-                    "通知、超级岛、后台弹出与安装权限已全部就绪"
-                } else {
-                    "一键配置通知、小米超级岛、后台自动跳回与安装权限"
-                },
+                title = "权限引导",
                 trailingText = "${state.permissions.grantedCount}/${state.permissions.totalCount}",
                 trailingColor = if (state.permissions.allGranted) colors.tertiary else colors.primary,
                 onClick = onOpenPermissionsGuide,
@@ -1329,21 +1332,20 @@ private fun SettingsTab(
             SettingsDivider()
             SettingsSwitchRow(
                 icon = PuddingIcon.Bell,
-                title = "小米超级岛 / 实时更新",
-                subtitle = "获取 Root 期间在超级岛与状态栏显示实时进度",
+                title = "超级岛实时进度",
                 checked = state.liveIslandEnabled,
                 onCheckedChange = { vm.setLiveIslandEnabled(it) },
             )
         }
 
-        // ---- 应用更新 ----
-        SettingsSectionHeader("应用更新")
+        // ---- 更新 ----
+        SettingsSectionHeader("更新")
         SettingsCard {
             val updateSubtitle = when (val u = state.updateState) {
-                is UpdateState.Idle -> "当前 v${BuildConfig.VERSION_NAME} · 从 GitHub Releases 检查"
-                is UpdateState.Checking -> "正在查询最新发布包…"
-                is UpdateState.UpToDate -> if (u.manual) "已是最新版本（v${BuildConfig.VERSION_NAME}）" else "当前 v${BuildConfig.VERSION_NAME}"
-                is UpdateState.Available -> "发现新版本 v${u.release.version}，点此查看并安装"
+                is UpdateState.Idle -> null
+                is UpdateState.Checking -> "检查中…"
+                is UpdateState.UpToDate -> if (u.manual) "已是最新" else null
+                is UpdateState.Available -> "新版本 v${u.release.version}"
                 is UpdateState.Downloading -> u.phase
                 is UpdateState.Error -> u.message
             }
@@ -1357,7 +1359,7 @@ private fun SettingsTab(
             SettingsRow(
                 icon = PuddingIcon.Download,
                 iconHighlight = state.updateState is UpdateState.Available,
-                title = "检查应用更新",
+                title = "检查更新",
                 subtitle = updateSubtitle,
                 trailingText = updateBadge,
                 trailingColor = badgeColor,
@@ -1388,20 +1390,18 @@ private fun SettingsTab(
             SettingsDivider()
             SettingsSwitchRow(
                 icon = PuddingIcon.Bell,
-                title = "启动时自动检查更新",
-                subtitle = "仅在联网时静默检查最新 Release",
+                title = "自动检查更新",
                 checked = state.autoCheckUpdates,
                 onCheckedChange = { vm.setAutoCheckUpdates(it) },
             )
         }
 
-        // ---- 无线调试与配对 ----
-        SettingsSectionHeader("无线调试与配对")
+        // ---- 无线调试 ----
+        SettingsSectionHeader("无线调试")
         SettingsCard {
             SettingsRow(
                 icon = PuddingIcon.Wifi,
                 title = "打开无线调试",
-                subtitle = "直达开发者选项中的无线调试开关",
                 trailingText = if (state.device.wirelessDebuggingEnabled) "已开启" else "未开启",
                 trailingColor = if (state.device.wirelessDebuggingEnabled) colors.tertiary else colors.onSurfaceVariant,
                 onClick = { vm.openDeveloperOptions() },
@@ -1409,8 +1409,7 @@ private fun SettingsTab(
             SettingsDivider()
             SettingsRow(
                 icon = PuddingIcon.Key,
-                title = "重新配对本机",
-                subtitle = "撤销 USB 调试授权或配对失效后使用",
+                title = "重新配对",
                 trailingText = if (state.everPaired) "已配对" else "未配对",
                 trailingColor = if (state.everPaired) colors.tertiary else colors.onSurfaceVariant,
                 onClick = onRequestRepair,
@@ -1418,23 +1417,23 @@ private fun SettingsTab(
             SettingsDivider()
             SettingsRow(
                 icon = PuddingIcon.Info,
-                title = "配对步骤指南",
-                subtitle = "查看分屏 / 小窗九键与通知栏配对说明",
+                title = "配对步骤",
                 onClick = onShowPairingHelp,
             )
         }
 
-        // ---- KernelSU 管理器 ----
-        SettingsSectionHeader("KernelSU 管理器")
+        // ---- KernelSU ----
+        SettingsSectionHeader("KernelSU")
         SettingsCard {
             SettingsRow(
                 icon = PuddingIcon.Apps,
-                title = "打开 KernelSU 管理器",
-                subtitle = if (state.device.managerInstalled) {
-                    "当前已安装 ${state.device.managerVersion ?: "官方版"}"
+                title = "打开管理器",
+                trailingText = if (state.device.managerInstalled) {
+                    state.device.managerVersion ?: "已安装"
                 } else {
-                    "尚未安装管理器"
+                    "未安装"
                 },
+                trailingColor = if (state.device.managerInstalled) colors.tertiary else colors.onSurfaceVariant,
                 onClick = {
                     if (state.device.managerInstalled) vm.openManager() else vm.installManager(forceUpdate = false)
                 },
@@ -1442,8 +1441,8 @@ private fun SettingsTab(
             SettingsDivider()
             SettingsRow(
                 icon = PuddingIcon.Download,
-                title = if (state.device.managerInstalled) "下载 / 更新官方管理器" else "下载并安装管理器",
-                subtitle = state.managerPhase ?: "从 tiann/KernelSU 官方最新 Release 下载校验",
+                title = if (state.device.managerInstalled) "更新管理器" else "安装管理器",
+                subtitle = state.managerPhase,
                 onClick = { vm.installManager(forceUpdate = true) },
             )
             if (state.managerPhase != null) {
@@ -1465,23 +1464,28 @@ private fun SettingsTab(
             }
         }
 
-        // ---- 体验与偏好 ----
-        SettingsSectionHeader("体验与偏好")
+        // ---- 偏好 ----
+        SettingsSectionHeader("偏好")
         SettingsCard {
             SettingsSwitchRow(
                 icon = PuddingIcon.Sun,
-                title = "执行期间保持常亮",
-                subtitle = "防止加载内核模块期间息屏中断",
+                title = "执行时保持常亮",
                 checked = state.keepScreenOn,
                 onCheckedChange = { vm.setKeepScreenOn(it) },
             )
             SettingsDivider()
             SettingsSwitchRow(
                 icon = PuddingIcon.Apps,
-                title = "成功后自动打开管理器",
-                subtitle = "Root 验收通过后直接跳转到 KernelSU",
+                title = "成功后打开管理器",
                 checked = state.autoOpenManager,
                 onCheckedChange = { vm.setAutoOpenManager(it) },
+            )
+            SettingsDivider()
+            SettingsSwitchRow(
+                icon = PuddingIcon.Wifi,
+                title = "成功后关闭无线调试",
+                checked = state.autoDisableWireless,
+                onCheckedChange = { vm.setAutoDisableWireless(it) },
             )
             SettingsDivider()
             Column(
@@ -1520,38 +1524,15 @@ private fun SettingsTab(
             }
         }
 
-        // ---- 设备与安全边界 ----
-        SettingsSectionHeader("设备与安全边界")
-        SettingsCard {
-            SettingsRow(
-                icon = PuddingIcon.Shield,
-                title = "适配环境",
-                subtitle = "Xiaomi 17 (pudding) · ${state.device.androidVersion} · 内置 LKM v3.3.2",
-                showChevron = false,
-                onClick = null,
-            )
-            SettingsDivider()
-            SettingsRow(
-                icon = PuddingIcon.Info,
-                title = "发布仓库",
-                subtitle = "github.com/${BuildConfig.GITHUB_REPO}",
-                showChevron = false,
-                onClick = null,
-            )
-        }
-
-        Surface(
-            Modifier.fillMaxWidth().padding(bottom = 12.dp),
-            shape = MaterialTheme.shapes.medium,
-            color = colors.surfaceContainerHigh,
-        ) {
-            Text(
-                "安全提示：全程仅在内存中临时提权，不写入任何分区、不动 Bootloader；每次开机仅允许加载一次模块。若日志出现 PARKED，切勿手动强杀后台进程，直接重启手机即可。",
-                Modifier.padding(14.dp),
-                style = type.bodySmall,
-                color = colors.onSurfaceVariant,
-            )
-        }
+        Text(
+            "Xiaomi 17 (pudding) · LKM v3.3.2 · ${BuildConfig.GITHUB_REPO}",
+            Modifier
+                .fillMaxWidth()
+                .padding(top = 4.dp, bottom = 14.dp),
+            style = type.bodySmall,
+            color = colors.onSurfaceVariant.copy(alpha = 0.7f),
+            textAlign = TextAlign.Center,
+        )
     }
 }
 
@@ -1663,7 +1644,7 @@ private fun SettingsDivider() {
 private fun SettingsRow(
     icon: PuddingIcon,
     title: String,
-    subtitle: String,
+    subtitle: String? = null,
     iconHighlight: Boolean = false,
     trailingText: String? = null,
     trailingColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1676,7 +1657,7 @@ private fun SettingsRow(
         Modifier
             .fillMaxWidth()
             .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
-            .padding(horizontal = 16.dp, vertical = 13.dp),
+            .padding(horizontal = 16.dp, vertical = if (subtitle != null) 12.dp else 13.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -1697,7 +1678,9 @@ private fun SettingsRow(
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, style = type.labelLarge, color = colors.onSurface)
-            Text(subtitle, style = type.bodySmall, color = colors.onSurfaceVariant)
+            if (subtitle != null) {
+                Text(subtitle, style = type.bodySmall, color = colors.onSurfaceVariant)
+            }
         }
         if (trailingText != null) {
             Text(
@@ -1720,7 +1703,7 @@ private fun SettingsRow(
 private fun SettingsSwitchRow(
     icon: PuddingIcon,
     title: String,
-    subtitle: String,
+    subtitle: String? = null,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
 ) {
@@ -1744,7 +1727,9 @@ private fun SettingsSwitchRow(
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, style = type.labelLarge, color = colors.onSurface)
-            Text(subtitle, style = type.bodySmall, color = colors.onSurfaceVariant)
+            if (subtitle != null) {
+                Text(subtitle, style = type.bodySmall, color = colors.onSurfaceVariant)
+            }
         }
         Switch(
             checked = checked,
@@ -1763,29 +1748,15 @@ private fun PairingHelpDialog(
     onOpenNotificationSettings: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val type = MaterialTheme.typography
-    val colors = MaterialTheme.colorScheme
     val portFound = pairingStatus is PairingStatus.PortFound
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("配对步骤指南") },
+        title = { Text("配对步骤") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                StepRow(1, "点「开始配对」，自动跳到开发者选项的「无线调试」")
-                StepRow(2, "确认开关已打开，再点「无线调试」这一行进入详情")
-                StepRow(3, "选「使用配对码配对设备」，保持配对码弹窗不要关闭")
-                StepRow(4, "在分屏 / 小窗中用应用内九键直接输入 6 位配对码，或在通知栏回复", highlight = portFound)
-                Surface(
-                    shape = MaterialTheme.shapes.small,
-                    color = colors.surfaceContainerHigh,
-                ) {
-                    Text(
-                        "推荐方式：将布丁 Root 设为小窗或与「设置」上下分屏，发现配对端口后主界面会自动切出内置九宫格数字键盘，单手点按 6 位即可自动完成配对；全屏使用时也可在通知栏直接输入。",
-                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-                        style = type.bodySmall,
-                        color = colors.onSurfaceVariant,
-                    )
-                }
+                StepRow(1, "开启无线调试并进入详情页")
+                StepRow(2, "点「使用配对码配对设备」，保持弹窗打开")
+                StepRow(3, "小窗或分屏用应用内九键输入 6 位码，或在通知栏输入", highlight = portFound)
             }
         },
         confirmButton = {
@@ -1804,7 +1775,6 @@ private fun PermissionsGuideDialog(
     onOpenPromoted: () -> Unit,
     onOpenBackgroundStart: () -> Unit,
     onOpenUnknownSources: () -> Unit,
-    onOpenFloatNotificationSettings: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val type = MaterialTheme.typography
@@ -1831,57 +1801,33 @@ private fun PermissionsGuideDialog(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 PermissionGuideItem(
-                    title = "通知权限（必需）",
-                    desc = "用于全屏配对时通知栏输入配对码，以及 Root 执行进度通知",
+                    title = "通知权限",
+                    desc = "通知栏配对输入与进度通知",
                     granted = permissions.notificationsAllowed,
                     onClick = onRequestNotifications,
                 )
                 PermissionGuideItem(
-                    title = "小米超级岛 / 实时更新",
-                    desc = "允许实时更新后，获取 Root 的加载与加冕进度将直接显示在超级岛胶囊",
+                    title = "超级岛 / 实时更新",
+                    desc = "Root 进度显示在超级岛",
                     granted = permissions.liveIslandAllowed,
                     onClick = onOpenPromoted,
                 )
                 PermissionGuideItem(
-                    title = "后台弹出界面（HyperOS）",
-                    desc = "开启后配对完成会自动跳回布丁 Root，不再被系统拦截",
+                    title = "后台弹出界面",
+                    desc = "配对完成后自动跳回应用",
                     granted = permissions.backgroundStartAllowed,
                     onClick = onOpenBackgroundStart,
                 )
                 PermissionGuideItem(
                     title = "安装未知应用",
-                    desc = "用于下载并安装 KernelSU 管理器及应用内自动更新",
+                    desc = "安装管理器与应用更新",
                     granted = permissions.installPackagesAllowed,
                     onClick = onOpenUnknownSources,
                 )
-                Surface(
-                    Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.small,
-                    color = colors.surfaceContainerHigh,
-                ) {
-                    Column(
-                        Modifier.padding(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Text(
-                            "HyperOS 配对输入建议",
-                            style = type.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = colors.onSurface,
-                        )
-                        Text(
-                            "推荐将布丁 Root 切为小窗或与「设置」分屏，发现端口后可直接用应用内置九键输入配对码；若全屏使用，可点下方「悬浮通知」开启横幅输入。",
-                            style = type.bodySmall,
-                            color = colors.onSurfaceVariant,
-                        )
-                    }
-                }
             }
         },
         confirmButton = {
             TextButton(onClick = onDismiss) { Text("完成") }
-        },
-        dismissButton = {
-            TextButton(onClick = onOpenFloatNotificationSettings) { Text("悬浮通知") }
         },
     )
 }
@@ -2074,17 +2020,17 @@ private fun homeTitle(
     managerBusy: Boolean,
     pairingStatus: PairingStatus,
 ): String = when (stage) {
-    Stage.WIRELESS_OFF -> "先打开无线调试"
-    Stage.PAIR_REQUIRED -> "配对本机无线调试"
+    Stage.WIRELESS_OFF -> "先开启无线调试"
+    Stage.PAIR_REQUIRED -> "配对本机"
     Stage.PAIRING -> when (pairingStatus) {
         is PairingStatus.PortFound -> "已发现配对端口"
-        is PairingStatus.Working -> "正在验证配对码"
+        is PairingStatus.Working -> "正在配对"
         else -> "等待配对端口"
     }
-    Stage.MANAGER_REQUIRED -> "安装 KernelSU 管理器"
-    Stage.RUNNING -> if (managerBusy) "正在安装管理器" else "正在获取临时 Root"
-    Stage.READY -> if (needsReboot) "请先重启手机" else "一键获取临时 Root"
-    Stage.DONE -> "Root 权限已生效"
+    Stage.MANAGER_REQUIRED -> "安装 KernelSU"
+    Stage.RUNNING -> if (managerBusy) "正在安装管理器" else "正在获取 Root"
+    Stage.READY -> if (needsReboot) "请先重启手机" else "已就绪"
+    Stage.DONE -> "Root 已生效"
 }
 
 private fun homeDesc(
@@ -2096,33 +2042,29 @@ private fun homeDesc(
     managerPhase: String?,
     outcome: RootEngine.Outcome?,
     wifiEnabled: Boolean,
-): String = when (stage) {
-    Stage.WIRELESS_OFF -> "前往开发者选项打开「无线调试」，开启后此处会自动进入下一步。"
-    Stage.PAIR_REQUIRED -> "首次使用配对一次即可；推荐小窗/分屏打开设置，发现端口后用九键直接输入。"
+): String? = when (stage) {
+    Stage.WIRELESS_OFF -> null
+    Stage.PAIR_REQUIRED -> null
     Stage.PAIRING -> when (pairingStatus) {
-        is PairingStatus.PortFound -> "端口 ${pairingStatus.port} 已就绪，请填入六位配对码完成配对。"
-        is PairingStatus.Working -> "正在与本机建立无线调试信任，请稍候…"
-        else -> "请在设置里点击「使用配对码配对设备」，并保持对话框打开。"
+        is PairingStatus.PortFound -> "端口 ${pairingStatus.port}"
+        is PairingStatus.Working -> null
+        else -> "请在无线调试中打开「使用配对码配对设备」"
     }
-    Stage.MANAGER_REQUIRED -> "从 KernelSU 官方最新 Release 下载并校验安装包，需要联网。"
-    Stage.RUNNING -> if (managerBusy) {
-        managerPhase ?: "正在下载并校验安装包，完成后拉起系统安装器。"
-    } else {
-        phase ?: "正在执行脚本，请保持应用在前台。"
-    }
+    Stage.MANAGER_REQUIRED -> null
+    Stage.RUNNING -> if (managerBusy) managerPhase else phase
     Stage.READY -> when {
-        needsReboot -> "每次开机仅允许加载一次模块，切勿强杀后台进程，直接重启手机。"
+        needsReboot -> "重启手机后再试，切勿强杀进程"
         outcome is RootEngine.Outcome.ConnectionFailed -> {
             if (outcome.reason == RootEngine.Outcome.Reason.NOT_RUNNING && wifiEnabled) {
-                "无线调试未响应，请先关闭再重新打开无线调试；若曾撤销授权请重新配对。"
+                "无线调试无响应，请开关重试或重新配对"
             } else {
                 outcome.detail
             }
         }
         outcome is RootEngine.Outcome.ScriptFailed -> outcome.hint
-        else -> "所有前置条件已就绪，点击中央按钮即可启动，本次开机内有效。"
+        else -> null
     }
-    Stage.DONE -> "KernelSU 与管理器已就绪，SELinux 已恢复 Enforcing，重启后失效。"
+    Stage.DONE -> null
 }
 
 private fun buildHomeChips(state: MainViewModel.UiState): List<Pair<String, Boolean>> = when (state.stage) {
