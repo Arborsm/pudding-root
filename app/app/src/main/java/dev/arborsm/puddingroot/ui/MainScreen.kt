@@ -125,6 +125,7 @@ fun MainScreen(
 
     var currentTab by rememberSaveable { mutableStateOf(MainTab.HOME) }
     var showPairingHelp by rememberSaveable { mutableStateOf(false) }
+    var showPermissionsGuide by rememberSaveable { mutableStateOf(false) }
     var showRepairDialog by rememberSaveable { mutableStateOf(false) }
     var showUpdateDialog by rememberSaveable { mutableStateOf(false) }
     var showSoftRebootConfirm by rememberSaveable { mutableStateOf(false) }
@@ -170,7 +171,26 @@ fun MainScreen(
     if (showPairingHelp) {
         PairingHelpDialog(
             pairingStatus = state.pairingStatus,
+            onOpenNotificationSettings = { vm.openNotificationSettings() },
             onDismiss = { showPairingHelp = false },
+        )
+    }
+
+    if (showPermissionsGuide) {
+        PermissionsGuideDialog(
+            permissions = state.permissions,
+            onRequestNotifications = {
+                if (!state.permissions.notificationsAllowed) {
+                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                } else {
+                    vm.openNotificationSettings()
+                }
+            },
+            onOpenPromoted = { vm.openPromotedNotificationSettings() },
+            onOpenBackgroundStart = { vm.openBackgroundStartSettings() },
+            onOpenUnknownSources = { vm.openUnknownAppSourcesSettings() },
+            onOpenFloatNotificationSettings = { vm.openNotificationSettings() },
+            onDismiss = { showPermissionsGuide = false },
         )
     }
 
@@ -311,6 +331,7 @@ fun MainScreen(
                                     if (state.device.managerInstalled) vm.openManager() else vm.installManager()
                                 },
                                 onShowPairingHelp = { showPairingHelp = true },
+                                onOpenPermissionsGuide = { showPermissionsGuide = true },
                                 onOpenUpdateDialog = { showUpdateDialog = true },
                                 onRequestSoftReboot = { showSoftRebootConfirm = true },
                             )
@@ -322,6 +343,7 @@ fun MainScreen(
                                 vm = vm,
                                 onRequestRepair = { showRepairDialog = true },
                                 onShowPairingHelp = { showPairingHelp = true },
+                                onOpenPermissionsGuide = { showPermissionsGuide = true },
                                 onRequestNotifPermission = {
                                     if (!state.notificationsAllowed) {
                                         notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -367,6 +389,7 @@ private fun HomeTab(
     onPairClick: () -> Unit,
     onManagerClick: () -> Unit,
     onShowPairingHelp: () -> Unit,
+    onOpenPermissionsGuide: () -> Unit,
     onOpenUpdateDialog: () -> Unit,
     onRequestSoftReboot: () -> Unit,
 ) {
@@ -424,6 +447,14 @@ private fun HomeTab(
                 tint = colors.primary,
                 onAction = onOpenUpdateDialog,
                 onDismiss = { vm.dismissUpdateBanner() },
+            )
+        } else if (!state.permissions.allGranted && !state.permissionsHintDismissed && state.message == null) {
+            CompactBanner(
+                text = "还有 ${state.permissions.missingCount} 项推荐权限未开启（超级岛/自动跳回）",
+                actionLabel = "去引导",
+                tint = colors.primary,
+                onAction = onOpenPermissionsGuide,
+                onDismiss = { vm.dismissPermissionsHint() },
             )
         }
 
@@ -1090,6 +1121,7 @@ private fun SettingsTab(
     vm: MainViewModel,
     onRequestRepair: () -> Unit,
     onShowPairingHelp: () -> Unit,
+    onOpenPermissionsGuide: () -> Unit,
     onRequestNotifPermission: () -> Unit,
     onOpenUpdateDialog: () -> Unit,
     onRequestSoftReboot: () -> Unit,
@@ -1122,6 +1154,32 @@ private fun SettingsTab(
                     color = colors.onSurfaceVariant,
                 )
             }
+        }
+
+        // ---- 权限与 HyperOS 适配 ----
+        SettingsSectionHeader("权限与 HyperOS 适配")
+        SettingsCard {
+            SettingsRow(
+                icon = PuddingIcon.Shield,
+                iconHighlight = !state.permissions.allGranted,
+                title = "权限引导（HyperOS 完整体验）",
+                subtitle = if (state.permissions.allGranted) {
+                    "通知、超级岛、后台弹出与安装权限已全部就绪"
+                } else {
+                    "一键配置通知、小米超级岛、后台自动跳回与安装权限"
+                },
+                trailingText = "${state.permissions.grantedCount}/${state.permissions.totalCount}",
+                trailingColor = if (state.permissions.allGranted) colors.tertiary else colors.primary,
+                onClick = onOpenPermissionsGuide,
+            )
+            SettingsDivider()
+            SettingsSwitchRow(
+                icon = PuddingIcon.Bell,
+                title = "小米超级岛 / 实时更新",
+                subtitle = "配对与获取 Root 期间在超级岛显示实时胶囊进度",
+                checked = state.liveIslandEnabled,
+                onCheckedChange = { vm.setLiveIslandEnabled(it) },
+            )
         }
 
         // ---- 应用更新 ----
@@ -1572,6 +1630,7 @@ private fun SettingsSwitchRow(
 @Composable
 private fun PairingHelpDialog(
     pairingStatus: PairingStatus,
+    onOpenNotificationSettings: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val type = MaterialTheme.typography
@@ -1585,13 +1644,13 @@ private fun PairingHelpDialog(
                 StepRow(1, "点「开始配对」，自动跳到开发者选项的「无线调试」")
                 StepRow(2, "确认开关已打开，再点「无线调试」这一行进入详情")
                 StepRow(3, "选「使用配对码配对设备」，保持配对码弹窗不要关闭")
-                StepRow(4, "下拉通知栏，在通知里直接输入六位配对码", highlight = portFound)
+                StepRow(4, "在弹出的悬浮通知或下拉通知栏里输入六位配对码", highlight = portFound)
                 Surface(
                     shape = MaterialTheme.shapes.small,
                     color = colors.surfaceContainerHigh,
                 ) {
                     Text(
-                        "通知里无法直接输入时：系统设置 → 通知与状态栏 → 通知显示设置 → 选择「原生样式」。",
+                        "HyperOS 免长按提示：在本应用通知设置中打开「悬浮通知」，发现端口会直接顶部弹出输入框；若仍被折叠，可在「设置 → 通知与状态栏 → 通知显示设置」临时切换为「原生样式」。",
                         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
                         style = type.bodySmall,
                         color = colors.onSurfaceVariant,
@@ -1602,7 +1661,141 @@ private fun PairingHelpDialog(
         confirmButton = {
             TextButton(onClick = onDismiss) { Text("知道了") }
         },
+        dismissButton = {
+            TextButton(onClick = onOpenNotificationSettings) { Text("通知设置") }
+        },
     )
+}
+
+@Composable
+private fun PermissionsGuideDialog(
+    permissions: PermissionStatus,
+    onRequestNotifications: () -> Unit,
+    onOpenPromoted: () -> Unit,
+    onOpenBackgroundStart: () -> Unit,
+    onOpenUnknownSources: () -> Unit,
+    onOpenFloatNotificationSettings: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val type = MaterialTheme.typography
+    val colors = MaterialTheme.colorScheme
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text("权限引导")
+                Text(
+                    "${permissions.grantedCount}/${permissions.totalCount} 已就绪",
+                    style = type.labelMedium,
+                    color = if (permissions.allGranted) colors.tertiary else colors.primary,
+                )
+            }
+        },
+        text = {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                PermissionGuideItem(
+                    title = "通知权限（必需）",
+                    desc = "配对码输入与实时进度通知；建议顺手打开「悬浮通知」免长按输入",
+                    granted = permissions.notificationsAllowed,
+                    onClick = onRequestNotifications,
+                )
+                PermissionGuideItem(
+                    title = "小米超级岛 / 实时更新",
+                    desc = "允许实时更新后，配对与加载模块进度将直接显示在超级岛胶囊",
+                    granted = permissions.liveIslandAllowed,
+                    onClick = onOpenPromoted,
+                )
+                PermissionGuideItem(
+                    title = "后台弹出界面（HyperOS）",
+                    desc = "开启后配对完成会自动跳回布丁 Root，不再被系统拦截",
+                    granted = permissions.backgroundStartAllowed,
+                    onClick = onOpenBackgroundStart,
+                )
+                PermissionGuideItem(
+                    title = "安装未知应用",
+                    desc = "用于下载并安装 KernelSU 管理器及应用内自动更新",
+                    granted = permissions.installPackagesAllowed,
+                    onClick = onOpenUnknownSources,
+                )
+                Surface(
+                    Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.small,
+                    color = colors.surfaceContainerHigh,
+                ) {
+                    Column(
+                        Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            "HyperOS 通知输入提示",
+                            style = type.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = colors.onSurface,
+                        )
+                        Text(
+                            "小米样式通知默认会折叠操作按钮。点下方「悬浮通知」开启横幅弹出，发现配对端口时可直接点击输入；或到系统「通知显示设置」切换为「原生样式」。",
+                            style = type.bodySmall,
+                            color = colors.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("完成") }
+        },
+        dismissButton = {
+            TextButton(onClick = onOpenFloatNotificationSettings) { Text("悬浮通知") }
+        },
+    )
+}
+
+@Composable
+private fun PermissionGuideItem(
+    title: String,
+    desc: String,
+    granted: Boolean,
+    onClick: () -> Unit,
+) {
+    val type = MaterialTheme.typography
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.small)
+            .clickable(role = Role.Button, onClick = onClick),
+        shape = MaterialTheme.shapes.small,
+        color = colors.surface,
+        border = BorderStroke(1.dp, colors.outlineVariant),
+    ) {
+        Row(
+            Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(title, style = type.labelLarge, color = colors.onSurface)
+                Text(desc, style = type.bodySmall, color = colors.onSurfaceVariant)
+            }
+            Surface(
+                shape = CircleShape,
+                color = if (granted) colors.tertiary.copy(alpha = 0.13f) else colors.primary.copy(alpha = 0.12f),
+            ) {
+                Text(
+                    if (granted) "已开启" else "去开启",
+                    Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                    style = type.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = if (granted) colors.tertiary else colors.primary,
+                )
+            }
+        }
+    }
 }
 
 @Composable

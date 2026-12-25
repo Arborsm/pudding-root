@@ -4,16 +4,18 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.app.RemoteInput
 import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.graphics.drawable.Icon
 import android.os.Build
-import android.app.RemoteInput
 import dev.arborsm.puddingroot.MainActivity
 import dev.arborsm.puddingroot.R
 import dev.arborsm.puddingroot.adb.LocalAdb
 import dev.arborsm.puddingroot.adb.PortDiscovery
+import dev.arborsm.puddingroot.notify.LiveIsland
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -66,7 +68,10 @@ class PairingService : Service() {
             getString(R.string.pair_channel),
             NotificationManager.IMPORTANCE_HIGH,
         ).apply {
+            // 仅轻微短震提醒（不播声音），避免被 HyperOS 当成静默通知压制悬浮弹出
             setSound(null, null)
+            enableVibration(true)
+            vibrationPattern = longArrayOf(0, 35)
             setShowBadge(false)
             setAllowBubbles(false)
         }
@@ -158,8 +163,9 @@ class PairingService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val notification = Notification.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_lock_lock)
+            .setSmallIcon(R.drawable.ic_pudding_notif)
             .setContentTitle(text)
+            .setContentText("点此返回布丁 Root")
             .setContentIntent(tap)
             .setAutoCancel(true)
             .setTimeoutAfter(RESULT_DISMISS_MS)
@@ -190,46 +196,82 @@ class PairingService : Service() {
             Intent(this, PairingService::class.java).setAction(ACTION_STOP),
             flags(mutable = false),
         )
-        return Notification.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_lock_lock)
+        val builder = Notification.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_pudding_notif)
             .setContentTitle(getString(R.string.pair_searching))
+            .setContentText("请在设置里点「使用配对码配对设备」")
             .setOngoing(true)
+            .setOnlyAlertOnce(true)
             .addAction(Notification.Action.Builder(null, getString(R.string.pair_cancel), stop).build())
-            .build()
+        LiveIsland.applyIsland(
+            context = this,
+            builder = builder,
+            chipText = "等端口",
+            title = "等待配对端口",
+            subtitle = "打开配对码弹窗",
+        )
+        return builder.build()
     }
 
     /**
-     * 带输入框的通知：点「输入配对码」直接在通知栏里填写，不必打开本应用。
-     * 与 Shizuku 的做法保持一致：只用系统原生接口，不设正文和展开样式。
-     * 小米的通知系统对兼容库生成的、带展开样式的通知，会把操作收进需要长按展开的区域。
-     * 输入框和端口都挂在同一个可变的 PendingIntent 上，系统回传时把它们一起交回来。
+     * 带输入框的通知：适配 HyperOS 悬浮弹出与小米超级岛。
+     *
+     * - 绑定有效矢量图标 + SEMANTIC_ACTION_REPLY + allowFreeFormInput(true)，
+     *   避免 HyperOS 在解析直接回复动作时将其折叠或忽略；
+     * - 设 setOnlyAlertOnce(false) + CATEGORY_MESSAGE，在开启悬浮通知时发现端口即顶部弹出可直接点击输入；
+     * - 同时通过 LiveIsland 请求上岛显示「填配对码」。
      */
     private fun inputNotification(port: Int): Notification {
         val remoteInput = RemoteInput.Builder(KEY_CODE)
             .setLabel(getString(R.string.pair_code_hint))
+            .setAllowFreeFormInput(true)
             .build()
         val reply = PendingIntent.getForegroundService(
             this, REQ_REPLY,
             Intent(this, PairingService::class.java).setAction(ACTION_REPLY).putExtra(KEY_PORT, port),
             flags(mutable = true),
         )
-        val inputAction = Notification.Action.Builder(null, getString(R.string.pair_submit), reply)
+        val replyIcon = Icon.createWithResource(this, R.drawable.ic_reply_code)
+        val inputAction = Notification.Action.Builder(replyIcon, getString(R.string.pair_submit), reply)
             .addRemoteInput(remoteInput)
+            .setSemanticAction(Notification.Action.SEMANTIC_ACTION_REPLY)
+            .setAllowGeneratedReplies(false)
             .build()
-        return Notification.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_lock_lock)
+        val builder = Notification.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_pudding_notif)
             .setContentTitle(getString(R.string.pair_found))
+            .setContentText("端口 $port · 点「输入配对码」填写六位数")
+            .setCategory(Notification.CATEGORY_MESSAGE)
             .setOngoing(true)
+            .setOnlyAlertOnce(false)
             .addAction(inputAction)
-            .build()
+        LiveIsland.applyIsland(
+            context = this,
+            builder = builder,
+            chipText = "填配对码",
+            title = "已发现配对端口",
+            subtitle = "端口 $port",
+            accentColor = 0xFF10B981.toInt(),
+        )
+        return builder.build()
     }
 
-    private fun workingNotification(): Notification =
-        Notification.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_lock_lock)
+    private fun workingNotification(): Notification {
+        val builder = Notification.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_pudding_notif)
             .setContentTitle(getString(R.string.pair_working))
+            .setContentText("正在建立无线调试信任…")
             .setOngoing(true)
-            .build()
+            .setOnlyAlertOnce(true)
+        LiveIsland.applyIsland(
+            context = this,
+            builder = builder,
+            chipText = "配对中",
+            title = "正在配对",
+            subtitle = "验证六位配对码",
+        )
+        return builder.build()
+    }
 
     override fun onDestroy() {
         if (_status.value.active) {
@@ -240,7 +282,7 @@ class PairingService : Service() {
     }
 
     companion object {
-        private const val CHANNEL_ID = "pairing"
+        private const val CHANNEL_ID = "pairing_v2"
         private const val NOTIF_ID = 1001
         private const val REQ_REPLY = 1
         private const val REQ_STOP = 2

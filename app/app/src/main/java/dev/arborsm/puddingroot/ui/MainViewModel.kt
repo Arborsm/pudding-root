@@ -14,6 +14,7 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.arborsm.puddingroot.manager.ManagerRelease
+import dev.arborsm.puddingroot.notify.LiveIsland
 import dev.arborsm.puddingroot.pairing.PairingService
 import dev.arborsm.puddingroot.pairing.PairingState
 import dev.arborsm.puddingroot.pairing.PairingStatus
@@ -69,6 +70,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val everPaired: Boolean = false,
         /** 是否允许本应用发通知。配对要在通知里输入配对码，所以这是前提。 */
         val notificationsAllowed: Boolean = true,
+        /** 多项关键系统权限的实时状态（通知 / 超级岛 / 后台弹出 / 安装未知应用）。 */
+        val permissions: PermissionStatus = PermissionStatus(),
+        /** 用户是否暂时收起了主页的权限引导提示条。 */
+        val permissionsHintDismissed: Boolean = false,
         /** 下载/校验/拉起管理器安装器时的阶段，null 表示空闲。 */
         val managerPhase: String? = null,
         val message: String? = null,
@@ -76,6 +81,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val keepScreenOn: Boolean = true,
         val autoOpenManager: Boolean = false,
         val promptSoftReboot: Boolean = true,
+        val liveIslandEnabled: Boolean = true,
         val autoCheckUpdates: Boolean = true,
         val themeMode: ThemeMode = ThemeMode.SYSTEM,
         /** 软重启状态与非首次安装弹窗。 */
@@ -130,7 +136,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             keepScreenOn = prefs.getBoolean(KEY_PREF_KEEP_SCREEN_ON, true),
             autoOpenManager = prefs.getBoolean(KEY_PREF_AUTO_OPEN_MANAGER, false),
             promptSoftReboot = prefs.getBoolean(KEY_PREF_PROMPT_SOFT_REBOOT, true),
+            liveIslandEnabled = prefs.getBoolean(KEY_PREF_LIVE_ISLAND, true),
             autoCheckUpdates = prefs.getBoolean(KEY_PREF_AUTO_CHECK_UPDATES, true),
+            permissionsHintDismissed = prefs.getBoolean(KEY_PERM_HINT_DISMISSED, false),
             themeMode = runCatching {
                 ThemeMode.valueOf(prefs.getString(KEY_PREF_THEME_MODE, ThemeMode.SYSTEM.name) ?: ThemeMode.SYSTEM.name)
             }.getOrDefault(ThemeMode.SYSTEM),
@@ -147,11 +155,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             PairingService.status.collect { status ->
                 _state.update { current ->
                     when (status) {
-                        is PairingStatus.Succeeded -> current.copy(
-                            pairingStatus = status,
-                            everPaired = true,
-                            message = null,
-                        )
+                        is PairingStatus.Succeeded -> {
+                            // 配对成功后立刻清掉旧的连接/未配对失败态，避免主页仍残留配对错误提示
+                            val clearedOutcome = if (current.outcome is RootEngine.Outcome.ConnectionFailed) {
+                                prefs.edit().remove(KEY_LAST_OUTCOME).apply()
+                                null
+                            } else {
+                                current.outcome
+                            }
+                            current.copy(
+                                pairingStatus = status,
+                                everPaired = true,
+                                outcome = clearedOutcome,
+                                message = null,
+                            )
+                        }
                         is PairingStatus.Failed -> current.copy(
                             pairingStatus = status,
                             message = status.message,
@@ -176,12 +194,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun refresh() {
         val ctx = getApplication<Application>()
+        val perms = Status.readPermissions(ctx)
+        val paired = PairingState.isPaired(ctx)
         _state.update { current ->
+            val staleUnpaired = paired &&
+                current.outcome is RootEngine.Outcome.ConnectionFailed &&
+                current.outcome.reason == RootEngine.Outcome.Reason.UNPAIRED
+            if (staleUnpaired) {
+                prefs.edit().remove(KEY_LAST_OUTCOME).apply()
+            }
             current.copy(
                 device = Status.read(ctx),
                 pairingStatus = PairingService.status.value,
-                everPaired = PairingState.isPaired(ctx),
-                notificationsAllowed = NotificationManagerCompat.from(ctx).areNotificationsEnabled(),
+                everPaired = paired,
+                outcome = if (staleUnpaired) null else current.outcome,
+                notificationsAllowed = perms.notificationsAllowed,
+                permissions = perms,
             )
         }
     }
@@ -228,6 +256,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         viewModelScope.launch {
             val startMs = SystemClock.elapsedRealtime()
+            val startWallMs = System.currentTimeMillis()
+            val islandOn = _state.value.liveIslandEnabled && _state.value.notificationsAllowed
+            if (islandOn) {
+                LiveIsland.showRootProgress(
+                    context = ctx,
+                    chipText = "连接中",
+                    title = "正在获取临时 Root",
+                    detail = "正在发现本机无线调试端口",
+                    showChronometer = true,
+                    startWallTimeMs = startWallMs,
+                )
+            }
             val timerJob: Job = launch {
                 while (true) {
                     delay(1_000)
@@ -236,13 +276,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
             try {
+                var lastIslandChip = "连接中"
                 val outcome = engine.run { step ->
                     when (step) {
-                        is RootEngine.Step.Connecting -> _state.update {
-                            it.copy(
-                                phase = if (step.port != null) "连接无线调试（端口 ${step.port}）" else "正在发现无线调试端口",
-                                progress = null,
-                            )
+                        is RootEngine.Step.Connecting -> {
+                            val label = if (step.port != null) "连接无线调试（端口 ${step.port}）" else "正在发现无线调试端口"
+                            _state.update { it.copy(phase = label, progress = null) }
+                            if (islandOn && step.port != null) {
+                                LiveIsland.showRootProgress(
+                                    context = ctx,
+                                    chipText = "已连接",
+                                    title = "正在获取临时 Root",
+                                    detail = label,
+                                    showChronometer = true,
+                                    startWallTimeMs = startWallMs,
+                                )
+                            }
                         }
                         is RootEngine.Step.Deploying -> {
                             val fraction = (step.index.toFloat() / step.total.coerceAtLeast(1)).coerceIn(0f, 1f)
@@ -252,15 +301,55 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                                 "传输资源 ${step.index}/${step.total}：${step.name}"
                             }
                             _state.update { it.copy(phase = label, progress = fraction) }
+                            if (islandOn) {
+                                LiveIsland.showRootProgress(
+                                    context = ctx,
+                                    chipText = "部署 ${step.index}/${step.total}",
+                                    title = "正在部署设备资源",
+                                    detail = label,
+                                    progressPercent = (fraction * 100).toInt(),
+                                )
+                            }
                         }
                         is RootEngine.Step.Running -> _state.update {
                             val nextPhase = parseScriptPhase(step.line) ?: it.phase ?: "执行脚本"
+                            if (islandOn) {
+                                val chip = parseIslandChip(step.line)
+                                if (chip != null && chip != lastIslandChip) {
+                                    lastIslandChip = chip
+                                    LiveIsland.showRootProgress(
+                                        context = ctx,
+                                        chipText = chip,
+                                        title = "正在获取临时 Root",
+                                        detail = nextPhase,
+                                        showChronometer = true,
+                                        startWallTimeMs = startWallMs,
+                                    )
+                                }
+                            }
                             it.copy(
                                 phase = nextPhase,
                                 progress = null,
                                 log = it.log + step.line,
                             )
                         }
+                    }
+                }
+                if (islandOn) {
+                    when (outcome) {
+                        is RootEngine.Outcome.Success -> LiveIsland.showRootFinished(
+                            context = ctx,
+                            success = true,
+                            title = "临时 Root 已生效",
+                            detail = "KernelSU 与管理器均已就绪",
+                        )
+                        is RootEngine.Outcome.ScriptFailed -> LiveIsland.showRootFinished(
+                            context = ctx,
+                            success = false,
+                            title = "获取 Root 未完成",
+                            detail = outcome.hint,
+                        )
+                        is RootEngine.Outcome.ConnectionFailed -> LiveIsland.cancelRootProgress(ctx)
                     }
                 }
                 var hint: String? = null
@@ -388,6 +477,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(promptSoftReboot = enabled) }
     }
 
+    fun setLiveIslandEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_PREF_LIVE_ISLAND, enabled).apply()
+        _state.update { it.copy(liveIslandEnabled = enabled) }
+        if (!enabled) LiveIsland.cancelRootProgress(getApplication())
+    }
+
+    fun dismissPermissionsHint() {
+        prefs.edit().putBoolean(KEY_PERM_HINT_DISMISSED, true).apply()
+        _state.update { it.copy(permissionsHintDismissed = true) }
+    }
+
+    fun openPromotedNotificationSettings() = Status.openPromotedNotificationSettings(getApplication())
+    fun openBackgroundStartSettings() = Status.openBackgroundStartSettings(getApplication())
+    fun openUnknownAppSourcesSettings() = Status.openUnknownAppSourcesSettings(getApplication())
+
     fun dismissSoftRebootPrompt() {
         _state.update { it.copy(showSoftRebootPrompt = false) }
     }
@@ -490,14 +594,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun openNotificationSettings() {
-        val ctx = getApplication<Application>()
-        runCatching {
-            ctx.startActivity(
-                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                    .putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-            )
-        }
+        Status.openNotificationSettings(getApplication())
     }
 
     /** 安装或更新 KernelSU 管理器：从官方最新发行版下载 APK，交给系统安装器确认。 */
@@ -556,10 +653,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         private const val KEY_PREF_KEEP_SCREEN_ON = "pref_keep_screen_on"
         private const val KEY_PREF_AUTO_OPEN_MANAGER = "pref_auto_open_manager"
         private const val KEY_PREF_PROMPT_SOFT_REBOOT = "pref_prompt_soft_reboot"
+        private const val KEY_PREF_LIVE_ISLAND = "pref_live_island"
         private const val KEY_PREF_AUTO_CHECK_UPDATES = "pref_auto_check_updates"
         private const val KEY_PREF_THEME_MODE = "pref_theme_mode"
         private const val KEY_HAS_ROOTED_BEFORE = "has_rooted_before"
+        private const val KEY_PERM_HINT_DISMISSED = "perm_hint_dismissed"
         private const val KEEP_LOG_LINES = 400
+
+        private fun parseIslandChip(line: String): String? = when {
+            line.contains("检查资产") -> "查资产"
+            line.contains("选择 KernelSU LKM") -> "校符号"
+            line.contains("开始 plant") -> "加载中"
+            line.contains("plant 成功") || line.contains("检测到 root 已可用") -> "已加载"
+            line.contains("重启管理器") -> "加冕中"
+            line.contains("验收") -> "验收中"
+            else -> null
+        }
 
         private fun parseScriptPhase(line: String): String? = when {
             line.contains("检查资产") -> "检查设备端资产"
