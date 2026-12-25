@@ -176,16 +176,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun refresh() {
         val ctx = getApplication<Application>()
-        val serviceActive = PairingService.isRunning(ctx)
         _state.update { current ->
-            val resolvedPairing = if (serviceActive && !current.pairingStatus.active) {
-                PairingStatus.Searching
-            } else {
-                current.pairingStatus
-            }
             current.copy(
                 device = Status.read(ctx),
-                pairingStatus = resolvedPairing,
+                pairingStatus = PairingService.status.value,
                 everPaired = PairingState.isPaired(ctx),
                 notificationsAllowed = NotificationManagerCompat.from(ctx).areNotificationsEnabled(),
             )

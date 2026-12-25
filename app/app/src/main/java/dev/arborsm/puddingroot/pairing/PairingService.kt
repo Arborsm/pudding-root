@@ -16,6 +16,7 @@ import dev.arborsm.puddingroot.adb.LocalAdb
 import dev.arborsm.puddingroot.adb.PortDiscovery
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -54,6 +55,7 @@ sealed interface PairingStatus {
  */
 class PairingService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var searchJob: Job? = null
 
     override fun onBind(intent: Intent?): android.os.IBinder? = null
 
@@ -85,6 +87,7 @@ class PairingService : Service() {
                 }
             }
             ACTION_STOP -> {
+                searchJob?.cancel()
                 _status.value = PairingStatus.Idle
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
@@ -92,13 +95,14 @@ class PairingService : Service() {
             }
             else -> startSearch()
         }
-        return START_REDELIVER_INTENT
+        return START_NOT_STICKY
     }
 
     private fun startSearch() {
+        searchJob?.cancel()
         _status.value = PairingStatus.Searching
         startForegroundWithType(waitingNotification())
-        scope.launch {
+        searchJob = scope.launch {
             val port = withContext(Dispatchers.IO) {
                 PortDiscovery.awaitPairingPort(this@PairingService, WAIT_MS)
             }
@@ -116,6 +120,7 @@ class PairingService : Service() {
     }
 
     private fun pair(code: String, port: Int) {
+        searchJob?.cancel()
         _status.value = PairingStatus.Working
         startForegroundWithType(workingNotification())
         scope.launch {
@@ -125,11 +130,25 @@ class PairingService : Service() {
             if (ok) {
                 PairingState.markPaired(applicationContext)
                 _status.value = PairingStatus.Succeeded
+                // 趁前台服务与通知回复的 BAL 豁免窗口有效，配对成功后自动跳回应用
+                bringAppToFront()
             } else {
                 _status.value = PairingStatus.Failed(getString(R.string.pair_fail))
             }
             postThenStop(getString(if (ok) R.string.pair_ok else R.string.pair_fail))
         }
+    }
+
+    private fun bringAppToFront() {
+        val intent = Intent(this, MainActivity::class.java).apply {
+            addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    Intent.FLAG_ACTIVITY_REORDER_TO_FRONT,
+            )
+        }
+        runCatching { startActivity(intent) }
     }
 
     private fun postThenStop(text: String) {
@@ -240,12 +259,6 @@ class PairingService : Service() {
                 _status.value = PairingStatus.Idle
             }
         }
-
-        fun isRunning(context: Context): Boolean = runCatching {
-            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
-                ?: return false
-            am.getRunningServices(Int.MAX_VALUE).any { it.service.className == PairingService::class.java.name }
-        }.getOrDefault(false)
 
         fun start(context: Context) {
             _status.value = PairingStatus.Searching
