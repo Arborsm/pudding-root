@@ -3,7 +3,7 @@ b15a3628ff5b192e2fe7c121325b416100e43dc571ff6170db7c9cfc4eb54bef  .gitignore
 ef9a485d11c15d68b217eff907d218d6e87c289970642764f05608b46756ea2a  README.md
 5f66addc74e19de3baf489e5312335fe1befbfce05fe3c862ed1875c20a8b633  app/.gitignore
 7519f36ce0a301017e56814aac48e01ed188029bf1e50e021327182a49acf849  app/app/build.gradle.kts
-e8c408ca835cb31d35fb2cb3f4d6df61b5b0a84692782be6f7d2ccbc9243c774  app/app/src/main/AndroidManifest.xml
+4701b9d82c25551388b8895f04d2b6b3992540f49bb3ca4fb7419797b5acd3d9  app/app/src/main/AndroidManifest.xml
 88dfa46395894a77bce9faeb617546a602f6b415c919c6253ffe7c8e5946ff85  app/app/src/main/assets/cve98260-app/kernelsu-3.3.2.ko
 85f1a7a9b1468ff5b2e2bfb37e9833feb5b03a69b28951575af25d22205edcbf  app/app/src/main/assets/cve98260-app/kernelsu-3.3.2.ko.und
 08f891d2a58e530458d9ee0554734a351449a9b9b5929fe30287fc728b133bc4  app/app/src/main/assets/cve98260-app/ksud-3.3.2
@@ -18,8 +18,7 @@ f5cabcfb45faad4df2aa57e88053be9f6c7e0dcb70b41e9c21d117481816b4dd  app/app/src/ma
 9cc5d0873b1f2a413b3739a2ce0422067b16263e4e9dcec2f73f07bcc31f42a1  app/app/src/main/java/dev/arborsm/puddingroot/adb/ShellSession.kt
 28a38cfee299082df930f7a35f795bdb7148a425488bc1458989e644e62d93cd  app/app/src/main/java/dev/arborsm/puddingroot/manager/ManagerRelease.kt
 af0196115a5c5762a2c9672b4213311d4997f9e112d86ed440996c67e30b2d5d  app/app/src/main/java/dev/arborsm/puddingroot/notify/LiveIsland.kt
-0a6283f50c23c7d2d0cc7d3c59105251e58b9d280be9ce09d64720ed4509be77  app/app/src/main/java/dev/arborsm/puddingroot/pairing/PairCodeDialogActivity.kt
-5a67b8df8b840e5109cb712306b6c00c798f5f8f54106f9b0959679ef6bd5db5  app/app/src/main/java/dev/arborsm/puddingroot/pairing/PairingService.kt
+6229e7b2d6b351e03e78803c261d871435c4a516daaaeabd0dd6087b6b6433c1  app/app/src/main/java/dev/arborsm/puddingroot/pairing/PairingService.kt
 ce2b08d685c624085574be4a7150e3954adcae163a5380fdcecfa3922f8b8628  app/app/src/main/java/dev/arborsm/puddingroot/root/RootEngine.kt
 436fdffeea6ad65938b77d4d7dca2317449cc3f8f5e072d0d9ed17708651379b  app/app/src/main/java/dev/arborsm/puddingroot/ui/MainScreen.kt
 50f7854af5d254cbdd2b6b16e1a0d32e4d1cfab12f9ac59cbfdce9358a764086  app/app/src/main/java/dev/arborsm/puddingroot/ui/MainViewModel.kt
@@ -33,7 +32,7 @@ dedb0fe514c061458c45cc224521a9337e590206d0806c2dca600ce385ffca16  app/app/src/ma
 a141a6371ee332b0a87709d62e5db999b2cf2f9d17339efe5faaa5fb31b5930e  app/app/src/main/res/values-night/colors.xml
 8863ecb9837e0b252f75f3480788f22a9b07db4ae87d6dc0fbd364570d31de31  app/app/src/main/res/values/colors.xml
 0e4d097c37ea75670c872309cc65acd03fe661a27decda566c5699c9caa8157a  app/app/src/main/res/values/strings.xml
-93c5398216d4fccd3ba60708ec93c4ad93d1f0a0925830f3c0900ac7ce904bf4  app/app/src/main/res/values/themes.xml
+c10b53ea2395cd75dfe7930360efb9550ce9de96df0352dbd5686897cf7083b7  app/app/src/main/res/values/themes.xml
 216938734e5c5648527a408834b28970546c7a4a46823cdff5ca963a9141ed98  app/app/src/main/res/xml/file_paths.xml
 f03e80d08d79911c6a1a6a1754333d8552559507c27dd68151acee5030ae50cd  app/build.gradle.kts
 9faf426f3fda43c2384701365c52c2b1d286ed960e648271cface749894f2f75  app/gradle.properties

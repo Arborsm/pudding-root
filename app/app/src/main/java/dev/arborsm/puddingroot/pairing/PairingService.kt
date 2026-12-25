@@ -4,6 +4,7 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.app.Person
 import android.app.RemoteInput
 import android.app.Service
 import android.content.Context
@@ -87,18 +88,13 @@ class PairingService : Service() {
                 if (port > 0 && code.isNotEmpty()) {
                     pair(code, port)
                 } else {
+                    cancelInputNotification()
                     startForegroundWithType(waitingNotification())
-                }
-            }
-            ACTION_SUBMIT_CODE -> {
-                val code = intent.getStringExtra(KEY_CODE)?.trim().orEmpty()
-                val port = intent.getIntExtra(KEY_PORT, -1)
-                if (port > 0 && code.isNotEmpty()) {
-                    pair(code, port)
                 }
             }
             ACTION_STOP -> {
                 searchJob?.cancel()
+                cancelInputNotification()
                 _status.value = PairingStatus.Idle
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
@@ -111,6 +107,7 @@ class PairingService : Service() {
 
     private fun startSearch() {
         searchJob?.cancel()
+        cancelInputNotification()
         _status.value = PairingStatus.Searching
         startForegroundWithType(waitingNotification())
         searchJob = scope.launch {
@@ -122,16 +119,18 @@ class PairingService : Service() {
                 _status.value = PairingStatus.Failed(msg)
                 postThenStop(msg)
             } else {
-                // 配对端口已出现。前台服务的通知只能由服务本身更新：用普通通知接口重发同一条，
-                // 系统不会替换前台服务的通知，输入框就出不来。
+                // 1) 前台服务通知留在超级岛提示「已发现端口」，不绑 Activity 跳转，绝不顶掉设置的配对弹窗
+                // 2) 另发一条全新的 MessagingStyle + RemoteInput 高优先级消息通知，触发 HyperOS 悬浮快捷回复横幅
                 _status.value = PairingStatus.PortFound(port)
-                startForegroundWithType(inputNotification(port))
+                startForegroundWithType(islandPortFoundNotification(port))
+                postInputNotification(port)
             }
         }
     }
 
     private fun pair(code: String, port: Int) {
         searchJob?.cancel()
+        cancelInputNotification()
         _status.value = PairingStatus.Working
         startForegroundWithType(workingNotification())
         scope.launch {
@@ -147,6 +146,12 @@ class PairingService : Service() {
                 _status.value = PairingStatus.Failed(getString(R.string.pair_fail))
             }
             postThenStop(getString(if (ok) R.string.pair_ok else R.string.pair_fail))
+        }
+    }
+
+    private fun cancelInputNotification() {
+        runCatching {
+            getSystemService(NotificationManager::class.java).cancel(NOTIF_INPUT_ID)
         }
     }
 
@@ -220,24 +225,40 @@ class PairingService : Service() {
     }
 
     /**
-     * 带输入入口的通知：同时适配小米超级岛（点岛/点按钮直接弹底部透明输入框）与通知栏直接回复。
-     *
-     * 小米超级岛本身不支持在岛内直接渲染 RemoteInput 文本框，因此：
-     * - 通知点击 (`setContentIntent`) 与第一个常规按钮「输入配对码」（同步注入 `miui.focus.actions`）
-     *   会拉起半透明底部面板 `PairCodeDialogActivity`，底层系统设置保持可见且配对端口不断开；
-     * - 同时保留第二个 `RemoteInput` 动作「通知栏输入」作为免切窗兜底。
+     * 超级岛状态通知：仅提示「已找到端口，下拉输码」，不绑定 Activity 点击事件，
+     * 避免误点超级岛切走焦点、顶掉系统设置的配对码弹窗。
      */
-    private fun inputNotification(port: Int): Notification {
-        val openDialogPi = PendingIntent.getActivity(
-            this,
-            REQ_DIALOG,
-            PairCodeDialogActivity.createIntent(this, port),
+    private fun islandPortFoundNotification(port: Int): Notification {
+        val stop = PendingIntent.getService(
+            this, REQ_STOP,
+            Intent(this, PairingService::class.java).setAction(ACTION_STOP),
             flags(mutable = false),
         )
-        val replyIcon = Icon.createWithResource(this, R.drawable.ic_reply_code)
-        val dialogAction = Notification.Action.Builder(replyIcon, getString(R.string.pair_submit), openDialogPi)
-            .build()
+        val builder = Notification.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_pudding_notif)
+            .setContentTitle("已发现配对端口（$port）")
+            .setContentText("请保持设置弹窗打开，在下方快捷回复通知输入六位配对码")
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .addAction(Notification.Action.Builder(null, getString(R.string.pair_cancel), stop).build())
+        LiveIsland.applyIsland(
+            context = this,
+            builder = builder,
+            chipText = "已找端口",
+            title = "已发现配对端口",
+            subtitle = "端口 $port · 下拉输码",
+            accentColor = 0xFF10B981.toInt(),
+        )
+        return builder.build()
+    }
 
+    /**
+     * 独立的聊天风格快捷回复通知（MessagingStyle + RemoteInput）：
+     * - 作为全新通知发送（不复用前台服务 ID），开启悬浮通知后会直接弹出顶部横幅；
+     * - 使用 MessagingStyle + SEMANTIC_ACTION_REPLY，适配 HyperOS 的消息快捷回复样式；
+     * - 全程由 SystemUI 托管输入，完全不会顶掉系统设置里的配对码对话框。
+     */
+    private fun postInputNotification(port: Int) {
         val remoteInput = RemoteInput.Builder(KEY_CODE)
             .setLabel(getString(R.string.pair_code_hint))
             .setAllowFreeFormInput(true)
@@ -247,32 +268,33 @@ class PairingService : Service() {
             Intent(this, PairingService::class.java).setAction(ACTION_REPLY).putExtra(KEY_PORT, port),
             flags(mutable = true),
         )
-        val inlineReplyAction = Notification.Action.Builder(replyIcon, "通知栏输入", reply)
+        val replyIcon = Icon.createWithResource(this, R.drawable.ic_reply_code)
+        val inlineReplyAction = Notification.Action.Builder(replyIcon, getString(R.string.pair_submit), reply)
             .addRemoteInput(remoteInput)
             .setSemanticAction(Notification.Action.SEMANTIC_ACTION_REPLY)
             .setAllowGeneratedReplies(false)
             .build()
 
-        val builder = Notification.Builder(this, CHANNEL_ID)
+        val sender = Person.Builder()
+            .setName("布丁 Root")
+            .setIcon(Icon.createWithResource(this, R.drawable.ic_pudding_notif))
+            .build()
+        val msgStyle = Notification.MessagingStyle(sender)
+            .addMessage("已发现端口 $port，点「输入配对码」填写六位数", System.currentTimeMillis(), sender)
+
+        val notification = Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_pudding_notif)
             .setContentTitle(getString(R.string.pair_found))
-            .setContentText("端口 $port · 点超级岛或下方按钮输入六位数")
-            .setContentIntent(openDialogPi)
+            .setContentText("端口 $port · 点「输入配对码」填写六位数")
             .setCategory(Notification.CATEGORY_MESSAGE)
+            .setStyle(msgStyle)
             .setOngoing(true)
             .setOnlyAlertOnce(false)
-            .addAction(dialogAction)
             .addAction(inlineReplyAction)
-        LiveIsland.applyIsland(
-            context = this,
-            builder = builder,
-            chipText = "填配对码",
-            title = "已发现配对端口",
-            subtitle = "点此输入 · 端口 $port",
-            accentColor = 0xFF10B981.toInt(),
-            islandActions = listOf(dialogAction),
-        )
-        return builder.build()
+            .build()
+        runCatching {
+            getSystemService(NotificationManager::class.java).notify(NOTIF_INPUT_ID, notification)
+        }
     }
 
     private fun workingNotification(): Notification {
@@ -293,6 +315,7 @@ class PairingService : Service() {
     }
 
     override fun onDestroy() {
+        cancelInputNotification()
         if (_status.value.active) {
             _status.value = PairingStatus.Idle
         }
@@ -303,11 +326,10 @@ class PairingService : Service() {
     companion object {
         private const val CHANNEL_ID = "pairing_v2"
         private const val NOTIF_ID = 1001
+        private const val NOTIF_INPUT_ID = 1003
         private const val REQ_REPLY = 1
         private const val REQ_STOP = 2
-        private const val REQ_DIALOG = 3
         private const val ACTION_REPLY = "dev.arborsm.puddingroot.action.PAIRING_REPLY"
-        private const val ACTION_SUBMIT_CODE = "dev.arborsm.puddingroot.action.PAIRING_SUBMIT_CODE"
         private const val ACTION_STOP = "dev.arborsm.puddingroot.action.PAIRING_STOP"
         private const val KEY_CODE = "pairing_code"
         private const val KEY_PORT = "pairing_port"
@@ -339,17 +361,6 @@ class PairingService : Service() {
             runCatching {
                 context.startService(
                     Intent(context, PairingService::class.java).setAction(ACTION_STOP),
-                )
-            }
-        }
-
-        fun submitCode(context: Context, port: Int, code: String) {
-            runCatching {
-                context.startForegroundService(
-                    Intent(context, PairingService::class.java)
-                        .setAction(ACTION_SUBMIT_CODE)
-                        .putExtra(KEY_PORT, port)
-                        .putExtra(KEY_CODE, code),
                 )
             }
         }
