@@ -41,12 +41,37 @@ object ManagerRelease {
     private class Asset(val url: String, val sha256: String?)
     private class ReleaseBundle(val version: String, val apk: Asset, val lkm: Asset?)
 
+    data class CheckResult(
+        val latestVersion: String,
+        val currentLkmVersion: String,
+        val managerVersion: String?,
+        val hasUpdate: Boolean,
+        val hasLkmAsset: Boolean,
+    )
+
     data class DownloadResult(
         val apk: File,
         val version: String,
         val lkmUpdated: Boolean,
         val notice: String? = null,
     )
+
+    /** 查询 tiann/KernelSU 最新发行版，比对当前 LKM 与已安装管理器版本。 */
+    @Throws(IOException::class)
+    fun checkLatest(context: Context, installedManagerVersion: String?): CheckResult {
+        val bundle = latest()
+        val currentLkm = activeLkmVersion(context)
+        val cleanMgr = installedManagerVersion?.removePrefix("v")?.takeWhile { it.isDigit() || it == '.' }
+        val lkmOutdated = bundle.lkm != null && compareVersions(bundle.version, currentLkm) > 0
+        val mgrOutdated = cleanMgr.isNullOrBlank() || compareVersions(bundle.version, cleanMgr) > 0
+        return CheckResult(
+            latestVersion = bundle.version,
+            currentLkmVersion = currentLkm,
+            managerVersion = installedManagerVersion,
+            hasUpdate = lkmOutdated || mgrOutdated,
+            hasLkmAsset = bundle.lkm != null,
+        )
+    }
 
     fun lkmOverrideDir(context: Context): File = File(context.filesDir, LKM_DIR_NAME)
 

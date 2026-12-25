@@ -19,6 +19,7 @@ import dev.arborsm.puddingroot.notify.LiveIsland
 import dev.arborsm.puddingroot.pairing.PairingService
 import dev.arborsm.puddingroot.pairing.PairingState
 import dev.arborsm.puddingroot.pairing.PairingStatus
+import dev.arborsm.puddingroot.root.OtaBlocker
 import dev.arborsm.puddingroot.root.RootEngine
 import dev.arborsm.puddingroot.update.AppUpdate
 import kotlinx.coroutines.Dispatchers
@@ -33,6 +34,14 @@ import kotlinx.coroutines.withContext
 import studio.pudding.ui.ThemeMode
 import java.io.File
 import java.io.IOException
+
+sealed interface KsuUpdateState {
+    data object Idle : KsuUpdateState
+    data object Checking : KsuUpdateState
+    data class UpToDate(val version: String, val manual: Boolean) : KsuUpdateState
+    data class Available(val latestVersion: String, val hasLkmAsset: Boolean) : KsuUpdateState
+    data class Error(val message: String) : KsuUpdateState
+}
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** 主页核心按钮的状态机：当前该推进哪一步由这里决定。 */
@@ -87,6 +96,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val themeMode: ThemeMode = ThemeMode.SYSTEM,
         /** 当前实际会加载的 KernelSU LKM 版本（内置基线或手机端最新更新）。 */
         val activeLkmVersion: String = "3.3.2",
+        /** KernelSU 检查更新状态。 */
+        val ksuUpdateState: KsuUpdateState = KsuUpdateState.Idle,
+        /** HyperOS 系统更新弹窗屏蔽状态（实时读取自系统 PackageManager）。 */
+        val otaBlocked: Boolean = false,
+        val otaBusy: Boolean = false,
         /** 应用自更新状态。 */
         val updateState: UpdateState = UpdateState.Idle,
     ) {
@@ -99,7 +113,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val verification: VerificationSummary?
             get() = if (outcome is RootEngine.Outcome.Success) parseVerification(log) else null
         val hasAvailableUpdate: Boolean
-            get() = updateState is UpdateState.Available
+            get() = updateState is UpdateState.Available || ksuUpdateState is KsuUpdateState.Available
         val stage: Stage
             get() = when {
                 busy -> Stage.RUNNING
@@ -134,6 +148,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             log = savedLog,
             outcome = if (savedThisBoot) decodeOutcome(prefs.getString(KEY_LAST_OUTCOME, null), savedLog) else null,
             activeLkmVersion = ManagerRelease.activeLkmVersion(app),
+            otaBlocked = OtaBlocker.isBlocked(app),
             keepScreenOn = prefs.getBoolean(KEY_PREF_KEEP_SCREEN_ON, true),
             autoOpenManager = prefs.getBoolean(KEY_PREF_AUTO_OPEN_MANAGER, false),
             autoDisableWireless = prefs.getBoolean(KEY_PREF_AUTO_DISABLE_WIRELESS, true),
@@ -185,6 +200,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         if (_state.value.autoCheckUpdates) {
             checkAppUpdate(manual = false)
+            checkKsuUpdate(manual = false)
         }
     }
 
@@ -213,6 +229,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 notificationsAllowed = perms.notificationsAllowed,
                 permissions = perms,
                 activeLkmVersion = ManagerRelease.activeLkmVersion(ctx),
+                otaBlocked = OtaBlocker.isBlocked(ctx),
             )
         }
         if (device.wirelessDebuggingEnabled && paired && !_state.value.busy && !_state.value.pairing) {
@@ -612,6 +629,66 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         Status.openNotificationSettings(getApplication())
     }
 
+    /** 检查 tiann/KernelSU 官方最新发行版（LKM + 管理器）。 */
+    fun checkKsuUpdate(manual: Boolean) {
+        if (_state.value.ksuUpdateState is KsuUpdateState.Checking || _state.value.managerPhase != null) return
+        if (manual) {
+            _state.update { it.copy(ksuUpdateState = KsuUpdateState.Checking) }
+        }
+        val ctx = getApplication<Application>()
+        val mgrVer = _state.value.device.managerVersion
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching { ManagerRelease.checkLatest(ctx, mgrVer) }
+            }
+            result.onSuccess { check ->
+                _state.update {
+                    val next = if (check.hasUpdate) {
+                        KsuUpdateState.Available(check.latestVersion, check.hasLkmAsset)
+                    } else {
+                        KsuUpdateState.UpToDate(check.latestVersion, manual = manual)
+                    }
+                    it.copy(
+                        activeLkmVersion = check.currentLkmVersion,
+                        ksuUpdateState = next,
+                    )
+                }
+            }.onFailure { e ->
+                Log.w(TAG, "ksu update check failed", e)
+                if (manual) {
+                    _state.update {
+                        it.copy(ksuUpdateState = KsuUpdateState.Error("检查失败：${e.message ?: e.javaClass.simpleName}"))
+                    }
+                }
+            }
+        }
+    }
+
+    /** 切换 HyperOS 系统更新弹窗与后台检查屏蔽状态（写入 /data，重启持久，可随时恢复）。 */
+    fun toggleOtaBlock(block: Boolean) {
+        if (_state.value.otaBusy || _state.value.busy) return
+        val ctx = getApplication<Application>()
+        _state.update { it.copy(otaBusy = true, message = null) }
+        viewModelScope.launch {
+            when (val res = OtaBlocker.setBlocked(ctx, block)) {
+                is OtaBlocker.Result.Ok -> _state.update {
+                    it.copy(
+                        otaBusy = false,
+                        otaBlocked = res.blocked,
+                        message = if (res.blocked) "已屏蔽系统更新弹窗与后台检测" else "已恢复系统更新默认状态",
+                    )
+                }
+                is OtaBlocker.Result.Failed -> _state.update {
+                    it.copy(
+                        otaBusy = false,
+                        otaBlocked = OtaBlocker.isBlocked(ctx),
+                        message = res.reason,
+                    )
+                }
+            }
+        }
+    }
+
     /** 手机端一键更新 KernelSU：下载最新官方管理器 APK，并同步校验更新同版本 LKM 与 ksud。 */
     fun installManager(forceUpdate: Boolean = false) {
         if (_state.value.managerPhase != null || _state.value.running) return
@@ -634,10 +711,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }.exceptionOrNull()
             error?.let { Log.w(TAG, "manager install failed", it) }
             _state.update {
+                val activeLkm = ManagerRelease.activeLkmVersion(ctx)
                 it.copy(
                     managerPhase = null,
                     progress = null,
-                    activeLkmVersion = ManagerRelease.activeLkmVersion(ctx),
+                    activeLkmVersion = activeLkm,
+                    ksuUpdateState = if (error == null) KsuUpdateState.UpToDate(activeLkm, manual = true) else it.ksuUpdateState,
                     message = error?.let { e ->
                         "更新 KernelSU 失败：${e.message ?: e.javaClass.simpleName}"
                     } ?: notice,

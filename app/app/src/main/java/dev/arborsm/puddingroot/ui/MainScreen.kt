@@ -1318,6 +1318,15 @@ private fun SettingsTab(
             }
         }
 
+        state.message?.let { msg ->
+            CompactBanner(
+                text = msg,
+                actionLabel = "知道了",
+                tint = if (msg.startsWith("已")) colors.tertiary else colors.error,
+                onAction = { vm.clearMessage() },
+            )
+        }
+
         // ---- 权限与显示 ----
         SettingsSectionHeader("权限与显示")
         SettingsCard {
@@ -1439,12 +1448,37 @@ private fun SettingsTab(
                 },
             )
             SettingsDivider()
+            val ksuState = state.ksuUpdateState
+            val ksuSubtitle = when {
+                state.managerPhase != null -> state.managerPhase
+                ksuState is KsuUpdateState.Checking -> "检查中…"
+                ksuState is KsuUpdateState.Available -> "新版本 v${ksuState.latestVersion}（点此更新模块与管理器）"
+                ksuState is KsuUpdateState.UpToDate && ksuState.manual -> "已是最新 · LKM v${state.activeLkmVersion}"
+                ksuState is KsuUpdateState.Error -> ksuState.message
+                else -> null
+            }
+            val ksuTrailing = when {
+                state.managerPhase != null -> "更新中"
+                !state.device.managerInstalled -> "安装"
+                ksuState is KsuUpdateState.Available -> "有更新"
+                ksuState is KsuUpdateState.Checking -> "检查中"
+                else -> "LKM v${state.activeLkmVersion}"
+            }
+            val ksuHighlight = ksuState is KsuUpdateState.Available || !state.device.managerInstalled
             SettingsRow(
                 icon = PuddingIcon.Download,
-                title = if (state.device.managerInstalled) "更新 KernelSU（模块与管理器）" else "安装 KernelSU",
-                subtitle = state.managerPhase,
-                trailingText = if (state.managerPhase == null) "LKM v${state.activeLkmVersion}" else null,
-                onClick = { vm.installManager(forceUpdate = true) },
+                iconHighlight = ksuHighlight,
+                title = if (state.device.managerInstalled) "检查 KernelSU 更新" else "安装 KernelSU",
+                subtitle = ksuSubtitle,
+                trailingText = ksuTrailing,
+                trailingColor = if (ksuHighlight) colors.primary else colors.onSurfaceVariant,
+                onClick = {
+                    when {
+                        !state.device.managerInstalled || ksuState is KsuUpdateState.Available ->
+                            vm.installManager(forceUpdate = true)
+                        else -> vm.checkKsuUpdate(manual = true)
+                    }
+                },
             )
             if (state.managerPhase != null) {
                 Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
@@ -1468,6 +1502,14 @@ private fun SettingsTab(
         // ---- 偏好 ----
         SettingsSectionHeader("偏好")
         SettingsCard {
+            SettingsSwitchRow(
+                icon = PuddingIcon.Shield,
+                title = "屏蔽 HyperOS 更新弹窗",
+                subtitle = if (state.otaBusy) "处理中…" else null,
+                checked = state.otaBlocked,
+                onCheckedChange = { vm.toggleOtaBlock(it) },
+            )
+            SettingsDivider()
             SettingsSwitchRow(
                 icon = PuddingIcon.Sun,
                 title = "执行时保持常亮",
