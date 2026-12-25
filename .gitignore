@@ -1,2 +1,5 @@
 __pycache__/
 *.pyc
+
+# 由 tools/update-kernelsu.py 按需下载，不入库
+/manager/KernelSU.apk

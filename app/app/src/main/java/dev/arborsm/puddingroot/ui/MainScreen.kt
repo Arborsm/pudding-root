@@ -82,7 +82,7 @@ fun MainScreen(state: MainViewModel.UiState, vm: MainViewModel) {
                     Text(it, style = type.bodyMedium, color = colors.error)
                 }
                 PairingCard(state, vm, stepsExpanded) { stepsExpanded = it }
-                if (!state.device.managerInstalled) ManagerCard(vm)
+                if (!state.device.managerInstalled) ManagerCard(state, vm)
                 LogCard(state, Modifier.padding(top = PuddingSpace.gap))
             }
         }
@@ -203,16 +203,31 @@ private fun PairingCard(
 }
 
 @Composable
-private fun ManagerCard(vm: MainViewModel) {
+private fun ManagerCard(state: MainViewModel.UiState, vm: MainViewModel) {
     val type = MaterialTheme.typography
+    val phase = state.managerPhase
     PuddingCard {
         Text("KernelSU 管理器", Modifier.semantics { heading() }, style = type.titleMedium)
         Text(
-            "管理器用于授权应用与管理模块，装好后再获取 root。",
+            "从 KernelSU 官方最新发行版下载并安装，需要联网。装好后再获取 root。",
             style = type.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        PuddingButton("安装 KernelSU 管理器", { vm.installManager() }, Modifier.fillMaxWidth())
+        if (phase != null) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(PuddingSpace.small),
+            ) {
+                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                Text(phase, style = type.bodySmall)
+            }
+        }
+        PuddingButton(
+            label = if (phase != null) "正在获取管理器" else "安装 KernelSU 管理器",
+            onClick = { vm.installManager() },
+            modifier = Modifier.fillMaxWidth(),
+            enabled = phase == null,
+        )
     }
 }
 

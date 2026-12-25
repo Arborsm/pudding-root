@@ -3,9 +3,11 @@ package dev.arborsm.puddingroot.ui
 import android.app.Application
 import android.content.Context
 import android.content.Intent
+import android.util.Log
 import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import dev.arborsm.puddingroot.manager.ManagerRelease
 import dev.arborsm.puddingroot.pairing.PairingService
 import dev.arborsm.puddingroot.pairing.PairingState
 import dev.arborsm.puddingroot.root.RootEngine
@@ -18,6 +20,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.IOException
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
     data class UiState(
@@ -32,6 +36,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val everPaired: Boolean = false,
         /** 是否允许本应用发通知。配对要在通知里输入配对码，所以这是前提。 */
         val notificationsAllowed: Boolean = true,
+        /** 下载/校验/拉起安装器时的阶段，null 表示空闲。 */
+        val managerPhase: String? = null,
         val message: String? = null,
     ) {
         val running: Boolean get() = phase != null
@@ -154,27 +160,48 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
 
-    /** 安装管理器：释放 APK，交给系统安装器确认。 */
+    /** 安装管理器：从 KernelSU 官方最新发行版下载 APK，交给系统安装器确认。 */
     fun installManager() {
+        if (_state.value.managerPhase != null) return
         val ctx = getApplication<Application>()
+        _state.update { it.copy(managerPhase = "获取最新发行版", message = null) }
         viewModelScope.launch {
-            val uri = withContext(Dispatchers.IO) {
-                FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", Status.extractManager(ctx))
-            }
-            val ok = runCatching {
-                ctx.startActivity(
-                    Intent(Intent.ACTION_VIEW).apply {
-                        setDataAndType(uri, "application/vnd.android.package-archive")
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            val error = runCatching {
+                val apk = withContext(Dispatchers.IO) {
+                    ManagerRelease.download(ctx) { phase ->
+                        _state.update { it.copy(managerPhase = phase) }
+                    }
+                }
+                launchInstaller(ctx, apk)
+            }.exceptionOrNull()
+            error?.let { Log.w(TAG, "manager install failed", it) }
+            _state.update {
+                it.copy(
+                    managerPhase = null,
+                    message = error?.let { e ->
+                        "无法安装 KernelSU 管理器：${e.message ?: e.javaClass.simpleName}"
                     },
                 )
-                true
-            }.getOrDefault(false)
-            if (!ok) _state.update { it.copy(message = "无法启动安装器") }
+            }
         }
     }
 
+    private fun launchInstaller(ctx: Application, apk: File) {
+        val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", apk)
+        val ok = runCatching {
+            ctx.startActivity(
+                Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(uri, "application/vnd.android.package-archive")
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                },
+            )
+            true
+        }.getOrElse { false }
+        if (!ok) throw IOException("无法启动安装器")
+    }
+
     companion object {
+        private const val TAG = "PuddingRoot"
         private const val KEY_LAST_LOG = "last_log"
         private const val KEY_LAST_OUTCOME = "last_outcome"
         private const val KEEP_LOG_LINES = 400

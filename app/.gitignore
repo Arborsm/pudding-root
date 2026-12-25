@@ -12,4 +12,3 @@
 *.aab
 *.log
 .kotlin/
-!app/src/main/assets/manager/KernelSU.apk

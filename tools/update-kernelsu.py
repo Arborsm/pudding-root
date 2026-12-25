@@ -14,6 +14,9 @@
      - 有缺符号: 报出缺失列表并以 exit 1 结束，不写任何文件
   4. 重算 SHA256SUMS.txt
 
+manager/KernelSU.apk 只是 PC 侧 `adb install` 用的本地副本（.gitignore 忽略）；
+App 安装管理器时直接拉 GitHub 最新发行版，不使用这个文件。
+
 syms.txt 是本机内核的完整 kallsyms（由 boot.img 提取），与 KernelSU 版本无关，
 所以正常情况下任何版本的 LKM 都能覆盖；缺符号只会在 LKM 引用了本内核没有的
 符号时出现（此时需要换内核或放弃该版本）。
@@ -37,9 +40,10 @@ API = "https://api.github.com/repos/tiann/KernelSU/releases/{}"
 LKM_PATTERN = re.compile(r"^lkm-aarch64-android16-6\.12_kernelsu\.ko$")
 APK_PATTERN = re.compile(r"^KernelSU_v(?P<ver>[\w.]+)_(?P<code>\d+)-release\.apk$")
 
-# 只给需要随包分发的文件算校验和：排除构建产物、IDE/缓存目录与本机配置
+# 只给需要随包分发的文件算校验和：排除构建产物、IDE/缓存目录、本机配置，
+# 以及 manager/（管理器 APK 不入库，App 安装时自行从官方发行版下载）
 SKIP_DIRS = {".git", ".gradle", ".kotlin", ".idea", "build", "captures",
-             "__pycache__", ".externalNativeBuild", ".cxx"}
+             "manager", "__pycache__", ".externalNativeBuild", ".cxx"}
 SKIP_FILES = {"SHA256SUMS.txt", "local.properties", ".DS_Store"}
 
 
@@ -133,6 +137,7 @@ def main():
     put(f"kernelsu-{ver}.ko", ko)
     put(f"kernelsu-{ver}.ko.und", ("\n".join(und) + "\n").encode())
     put(f"ksud-{ver}", ksud, 0o755)
+    os.makedirs(os.path.dirname(MANAGER), exist_ok=True)
     with open(MANAGER, "wb") as f:
         f.write(apk)
     print(f"    manager/KernelSU.apk        {len(apk):>9,d} B  {sha256(apk)[:16]}")

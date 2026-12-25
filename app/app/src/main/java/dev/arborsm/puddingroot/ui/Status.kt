@@ -6,7 +6,6 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
 import dev.arborsm.puddingroot.root.RootEngine
-import java.io.File
 
 /** 本机当前状态。全部来自普通 app 能读到的公开信息。 */
 data class DeviceState(
@@ -51,17 +50,6 @@ object Status {
         context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         true
     }.getOrElse { false }
-
-    /** 把管理器 APK 从资源释放到缓存目录，返回文件路径（由界面交给安装器）。 */
-    fun extractManager(context: Context): File {
-        val out = File(context.cacheDir, "KernelSU.apk")
-        if (!out.exists() || out.length() == 0L) {
-            context.assets.open("manager/KernelSU.apk").use { input ->
-                out.outputStream().use { output -> input.copyTo(output) }
-            }
-        }
-        return out
-    }
 
     /** 给界面用的一句话状态。 */
     fun summary(lastOutcome: RootEngine.Outcome?): String = when (lastOutcome) {

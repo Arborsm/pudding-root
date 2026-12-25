@@ -2,14 +2,14 @@
 
 适用机型：**Xiaomi 17（pudding / 25113PN0EC）**，HyperOS `OS4.0.6.0.XPCCNXM`。
 
-本包基于 2026-12-06 真机验证通过的最终版本；打包时顺手把入口脚本的成功判定收紧了一处（见 §7），包含：
+本包包含：
 
 - Termux 里跑的入口脚本（adb 优先，Shizuku `rish` 兜底）
 - 设备端主流程脚本（plant → 验证 → 加载 KernelSU → 重启管理器加冕 → 收 SELinux → 验收）
-- 配套的 exploit 二进制、KernelSU 模块与符号表、端口扫描器、KernelSU 管理器 APK
+- 配套的 exploit 二进制、KernelSU 模块与符号表、端口扫描器
 - 全部源码与 profile（便于审计或重新编译）
+- 可选的 Android App（`app/`）：在手机上完成配对、部署与一键 root，管理器 APK 按需从官方发行版下载
 
-> 当前手机已经部署好本包的设备端脚本、资源与 Termux 入口；与包内唯一差别是入口脚本 `root.sh` 里刚收紧的一行成功判定（见 §7）。本包用于备份、核对或恢复。
 > 开箱即用范围**仅限上面这款机型 + 系统版本 + 内核版本**，见下文「兼容性」。
 
 ---
@@ -27,10 +27,10 @@
 | `device/cve98260-app/kernelsu-<ver>.ko.und` | 同上 | `644` | 该 LKM 的未定义符号清单（缓存；缺失时脚本会现场解析 LKM） |
 | `device/cve98260-app/ksud-<ver>` | 同上 | `755` | 与该 LKM 同版本的 ksud（APK 内 `lib/arm64-v8a/libksud.so`）。内核模块与 ksud 的 UAPI 版本必须一致 |
 | `device/cve98260-app/syms.txt` | `/data/local/tmp/cve98260-app/syms.txt` | `644` | 本机内核**完整** kallsyms（126,592 个符号，5.9 MB），从 boot.img 提取；与 KernelSU 版本无关，任何版本 LKM 引用的符号都能解析 |
-| `manager/KernelSU.apk` | 安装到手机 | — | KernelSU 管理器（包名 `me.weishu.kernelsu`），与选用的 LKM 同版本 |
 | `tools/update-kernelsu.py` | 不需要部署 | — | PC 端：拉取最新 KernelSU 发行版并适配进包（见 §8） |
 | `source/*` | 不需要部署 | — | `timer_pudding.c`、`ko_patch.c`、`build.bat`、`profile.conf`、`pudding_profile.h` |
-| `SHA256SUMS.txt` | — | — | 本包所有文件的 SHA-256（由 `tools/update-kernelsu.py` 自动重算） |
+| `app/` | 编译安装（可选） | — | 手机端一键 root App；管理器 APK 不内置，安装时从官方最新发行版下载（见 §3.4） |
+| `SHA256SUMS.txt` | — | — | 本仓库跟踪文件的 SHA-256（构建产物、本机配置和按需下载的管理器 APK 除外） |
 
 `~/` 指 `/data/data/com.termux/files/home`。
 
@@ -43,6 +43,7 @@
 - `~/.pudding_adb_port`：上次成功的无线调试端口缓存
 - `~/.pudding_auto_<boot_id>`：本 boot 是否已自动执行过
 - `~/pudding.log`：唯一日志，每次运行**覆盖**，只保留最新一次
+- `manager/KernelSU.apk`：在 PC 上运行 `tools/update-kernelsu.py` 时下载的本地副本，供 `adb install` 用；不入库
 
 ---
 
@@ -65,12 +66,12 @@
 
 | 应用 | 是否必需 | 说明 |
 |---|---|---|
-| Termux | 必需 | 已验证版本：GitHub 签名 `v0.118.3` arm64-v8a。`~/.shortcuts/root.sh` 的 shebang 指向 `/data/data/com.termux/files/usr/bin/bash` |
-| KernelSU 管理器 | 必需 | 包名 `me.weishu.kernelsu`，本包 `manager/KernelSU.apk`。加载模块后脚本会强制重启它，以便它拿到 `ksu_driver` fd（`CROWNED`），之后才能给其他应用授权 root |
+| Termux | 可选 | Termux 路线需要；已验证版本：GitHub 签名 `v0.118.3` arm64-v8a。`~/.shortcuts/root.sh` 的 shebang 指向 `/data/data/com.termux/files/usr/bin/bash`。用 App 路线时不需要 Termux |
+| KernelSU 管理器 | 必需 | 包名 `me.weishu.kernelsu`。App 安装时从官方最新发行版下载；Termux 路线可运行 `tools/update-kernelsu.py` 后在 PC 上 `adb install manager/KernelSU.apk`。加载模块后脚本会强制重启它，以便它拿到 `ksu_driver` fd（`CROWNED`），之后才能给其他应用授权 root |
 | Shizuku | 可选 | 仅在 adb 通道不可用时兜底。需要 `~/{rish,rish_shizuku.dex}`，运行时 `RISH_APPLICATION_ID=com.termux`；Shizuku 进程必须在运行（用 Shizuku 自己的无线调试引导启动） |
 | Termux:Widget | 可选 | 只用于把 `~/.shortcuts/root.sh` 放到桌面 |
 
-### 2.3 Termux 内安装的包
+### 2.3 Termux 路线内安装的包（用 App 时跳过）
 
 | 包 / 命令 | 是否必需 | 用途 |
 |---|---|---|
@@ -147,9 +148,14 @@ adb shell chmod 755 /data/local/tmp/cve98260-app/ksud-*
 
 ### 3.2 管理器与 ksud
 
+管理器 APK 不入库，Termux 路线先在 PC 上拉取（同时会更新 LKM/ksud）：
+
 ```sh
+python3 tools/update-kernelsu.py
 adb install -r manager/KernelSU.apk
 ```
+
+App 路线不需要这一步：点「安装 KernelSU 管理器」会自行下载并交给系统安装器。
 
 `/data/adb/ksud` 需要 root 才能放进 `/data/adb`。首次部署时用与 `cve98260-app/` 里最新 LKM 同版本的 ksud：
 
@@ -191,9 +197,28 @@ chmod 700 ~/rish
 chmod 400 ~/rish_shizuku.dex
 ```
 
+### 3.4 App（可选，替代 Termux）
+
+`app/` 是独立的 Gradle 工程（JDK 21、Android SDK 37.2，`ANDROID_HOME` 或 `local.properties` 指向 SDK）：
+
+```sh
+cd app
+gradle assembleDebug
+```
+
+APK 在 `app/app/build/outputs/apk/debug/` 下。装上后：
+
+1. 点「开始配对」，按提示在通知栏输入六位配对码；
+2. 管理器未安装时点「安装 KernelSU 管理器」，App 从 KernelSU 官方最新发行版下载 APK 并交给系统安装器（需要联网）；
+3. 点「获取 root」。App 会把 `device/` 下的脚本、exploit、LKM 与符号表打包进 APK，运行时按 SHA-256 增量部署到 `/data/local/tmp`，不需要 Termux。
+
+下载失败（无网络、GitHub 不可达）时改走 Termux 路线，或先在 PC 上运行 `tools/update-kernelsu.py` 再手动安装 `manager/KernelSU.apk`。
+
 ---
 
 ## 4. 使用
+
+以下为 Termux 路线；App 路线见 §3.4。
 
 ### 4.1 自动模式
 
@@ -281,8 +306,6 @@ module     : kernelsu ... Live ... (O)
 - **看到 PARKED 或超过 600 秒：绝对不要 kill `timer-pudding`**。它持有僵尸进程，被 kill 后 init 回收会走进已释放的红黑树节点，导致内核 panic；只能重启手机。
 - 成功后 SELinux 会恢复为 `Enforcing`。
 - 重启后 root 消失，Termux 中会再次自动执行；但要先有可用通道：**打开无线调试**，或**先启动 Shizuku**。
-- 本机实测（2026-12-06）：从全新重启、无 root、无 Shizuku 的状态出发，`01:51:06` 开始，`01:51:17` 完成（11 秒），拿到 `uid=0(root) context=u:r:ksu:s0`、`CapEff=000001ffffffffff`、`kernelsu Live (O)`，管理器 `CROWNED`（fd 指向 `anon_inode:[ksu_driver]`），`getenforce` 为 `Enforcing`。
-- 修复记录：旧版把「父进程自检失败但子进程已成功」误判为失败、把 plant 标记检查放在 root 检查之前、输出被三层缓冲导致看起来卡死；本包均已修复（真实状态判定、root 优先、`stdbuf`/`tee` 流式 + 时间戳 + 心跳 + 日志）。
 
 ---
 
@@ -293,16 +316,15 @@ sha256sum -c SHA256SUMS.txt        # Linux / Termux
 Get-FileHash ...                    # Windows 可对照 SHA256SUMS.txt 逐项核对
 ```
 
+管理器 APK 由 App 或更新脚本按需下载，不在校验范围内。
+
 ---
 
 ## 7. 已知边界
 
 - `stdbuf` 在 adb shell 的默认 `PATH` 中通常不存在，设备端脚本会自动跳过它，不影响功能；exploit 自身输出可能按 stdio 缓冲成块出现，但 shell 的阶段行和每 30 秒心跳是实时的，完整输出最终都会进 `~/pudding.log`。
-- **成功判定已收紧（打包时改动，尚未在真机重跑）**：入口脚本原来用 `*CROWNED*` 匹配整份日志，而失败时的 `manager : NOT_CROWNED` 也包含这个子串，会把「root 可用但管理器未加冕」误报为成功。本包的 `root.sh` 现在只认设备端最终成功行 `完成。root`（正常成功路径一定打印它）。手机上的 `~/.shortcuts/root.sh` 是 2026-12-06 02:00 左右部署的旧判定；要同步，把 `termux/.shortcuts/root.sh` 重新复制到 `~/.shortcuts/root.sh` 并 `chmod 700` 即可。仍建议以 `~/pudding.log` 里 `manager : CROWNED` 与 `su -c id` 交叉确认。
-- 2026-12-17 真机补丁（已同步到 `device/pudding-root.sh` 与设备 `/data/local/tmp/pudding-root.sh`）：管理器 fd 列表超过 128 KiB 时 `printf '%s' "$FDLIST"` 会触发 `Argument list too long` 而误报 `NOT_CROWNED`，已改用 shell 内建 `echo`；plant 有未命中而进入 PARKED、但 `su -c id` 已能拿到 `u:r:ksu:s0` 时，等待循环现在会继续执行管理器加冕与验收，不再干等 600 秒（PARKED 进程仍不得 kill）；exploit 的 stdout/stderr 改写入 `/data/local/tmp/pudding-plant.log` 并在结束时回显到日志，避免 PARKED 子进程继承 adb shell 管道导致 Termux 入口一直等不到返回。
-- 2026-12-17 真机补丁（`termux/.shortcuts/root.sh`）：端口扫描会把本机其他监听端口排在无线调试端口前面，直接 `adb connect` 到非 adb 端口会无限挂起（现象是停在「发现监听端口」）。现对缓存端口与扫描端口统一使用 `timeout 4 adb connect`，失败后依次尝试下一个端口；同时 `log`/`err` 也写入 `~/pudding.log`，便于排查。
-- 2026-12-24 真机补丁（`termux/.shortcuts/root.sh`）：无线调试端口能扫到、但 `adb connect` 失败时，日志里只有一句「找不到无线调试端口」，看不出是没扫到还是连不上。现在每个端口的 `adb connect` 返回内容（`Connection refused` 等）都会写进日志，缓存端口失效时也带原因；扫不到可用端口时提示改为两步：先关闭再打开一次无线调试；仍失败则重新配对（撤销过调试授权会清掉配对，Termux 读不到 adbd 的日志，脚本分不清这两种情况，所以两条都列出）。另外 Shizuku 没在运行时 `rish` 只打印 `Request timeout`、脚本并没有被执行，旧版把它报成「已执行但未达成 root」并以退出码 `2` 结束；现在归为通道不可用（退出码 `1`）。手机上的 `~/.shortcuts/root.sh` 已同步，旧版留在同目录的 `root.sh.bak-<时间戳>`。
-- 本包不包含 Termux、Shizuku 的安装包，也不包含重新推导 profile 所需的 Python 脚本。
+- 入口脚本只认设备端最终成功行 `完成。root`；确认 root 是否可用，以 `~/pudding.log` 里的 `manager : CROWNED` 与 `su -c id` 为准。
+- 本包不包含 Termux、Shizuku、KernelSU 管理器的安装包，也不包含重新推导 profile 所需的 Python 脚本。管理器由 App 联网安装，或 PC 运行 `tools/update-kernelsu.py` 获取。
 
 ---
 
@@ -312,8 +334,8 @@ KernelSU 的 LKM 引用大量**未导出**的内核符号（`commit_creds`、`ka
 
 本包的处理方式：
 
-- `syms.txt` 是本机内核的**完整** kallsyms，不再按版本手工维护 226 个符号。新版本 LKM 引用任何本内核有的符号都能解析。
-- 设备端脚本在 plant **之前**列出所选 LKM 的全部未定义符号并逐一核对；有缺的就中止（退出码 `5`），**不写 plant 标记**，修复后直接重跑即可，不需要重启。以前缺符号只会在 `finit_module` 时报 `Unknown symbol`，而此时已经 plant 过，只能重启。
+- `syms.txt` 是本机内核的**完整** kallsyms，与 KernelSU 版本无关；新版本 LKM 引用任何本内核有的符号都能解析。
+- 设备端脚本在 plant **之前**核对所选 LKM 的全部未定义符号；有缺就中止（退出码 `5`），**不写 plant 标记**，补齐后直接重跑即可。
 - `cve98260-app/` 下可以同时放多个 `kernelsu-<ver>.ko`，脚本自动选用版本号最高的一个。
 
 出新版本后在 PC 上执行：
@@ -323,7 +345,7 @@ python3 tools/update-kernelsu.py            # 最新 release
 python3 tools/update-kernelsu.py v3.3.2     # 指定版本
 ```
 
-脚本会从 GitHub 下载 `lkm-aarch64-android16-6.12_kernelsu.ko` 和 release APK，抽出 `libksud.so`，对照 `syms.txt` 校验符号覆盖，通过后写入 `kernelsu-<ver>.ko`、`.und`、`ksud-<ver>` 并更新 `manager/KernelSU.apk`，最后重算 `SHA256SUMS.txt`。缺符号时只报出缺失列表，不写任何文件。
+脚本会从 GitHub 下载 `lkm-aarch64-android16-6.12_kernelsu.ko` 和 release APK，抽出 `libksud.so`，对照 `syms.txt` 校验符号覆盖，通过后写入 `kernelsu-<ver>.ko`、`.und`、`ksud-<ver>` 并更新 `manager/KernelSU.apk`（本地文件，不入库），最后重算 `SHA256SUMS.txt`。缺符号时只报出缺失列表，不写任何文件。
 
 然后把新文件推到手机并安装管理器：
 
@@ -332,7 +354,8 @@ adb push device/cve98260-app/ /data/local/tmp/
 adb install -r manager/KernelSU.apk
 ```
 
+`manager/KernelSU.apk` 是上一步生成的本地文件，不入库；App 路线点「安装 KernelSU 管理器」即可，不必手动安装。
+
 - 管理器 APK 是官方签名，升级用 `install -r` 即可；内核模块按签名识别管理器，与版本无关。
-- 本机验证（2026-12-24）：v3.3.2 的 LKM 有 242 个未定义符号，`syms.txt` 全部覆盖；三个结构性补丁（`track_throne` 改用 `init_cred`、`setenforce` 调用改 NOP、改写 `vermagic`）对 v3.3.2 同样命中。v3.3.2 管理器安装后能被当前已加载的 v3.3.1 模块加冕。
-- 真机验证（2026-12-24，重启后首次 plant）：v3.3.2 的 LKM 加载成功，内核日志 `KernelSU version 32767`，243 个符号全部解析、无缺失；脚本随后把 `/data/adb/ksud` 从 v3.3.1 同步到 v3.3.2（uapi 7），管理器加冕，`su -c id` 为 root，`getenforce` 为 `Enforcing`，全程 12 秒。
+- v3.3.2 已在本机验证：LKM 符号全部解析、管理器加冕、`su -c id` 为 root。
 - 若某新版本 LKM 的符号在本内核里不存在（例如换了更新的内核才会有的函数），`update-kernelsu.py` 会直接报错，该版本不能在本机使用。
