@@ -130,7 +130,6 @@ fun MainScreen(
     var showPermissionsGuide by rememberSaveable { mutableStateOf(false) }
     var showRepairDialog by rememberSaveable { mutableStateOf(false) }
     var showUpdateDialog by rememberSaveable { mutableStateOf(false) }
-    var showSoftRebootConfirm by rememberSaveable { mutableStateOf(false) }
 
     // 根据偏好设置，在运行/下载期间自动保持屏幕常亮
     val shouldKeepOn = state.keepScreenOn && (state.busy || state.updateState is UpdateState.Downloading)
@@ -231,32 +230,6 @@ fun MainScreen(
         )
     }
 
-    // 手动点击「软重启」按钮时的二次确认框
-    if (showSoftRebootConfirm) {
-        AlertDialog(
-            onDismissRequest = { showSoftRebootConfirm = false },
-            title = { Text("执行软重启？") },
-            text = {
-                Text(
-                    "将重启 Android 系统框架（zygote），约 5–10 秒后回到锁屏或桌面。本次开机获取的临时 Root 与 KernelSU 均会保留。",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showSoftRebootConfirm = false
-                        view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
-                        vm.softReboot()
-                    },
-                ) { Text("软重启") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showSoftRebootConfirm = false }) { Text("取消") }
-            },
-        )
-    }
-
     Surface(Modifier.fillMaxSize(), color = colors.background) {
         Column(Modifier.fillMaxSize()) {
             // 主内容区（占满底栏以上的固定高度空间）
@@ -310,7 +283,6 @@ fun MainScreen(
                                 onShowPairingHelp = { showPairingHelp = true },
                                 onOpenPermissionsGuide = { showPermissionsGuide = true },
                                 onOpenUpdateDialog = { showUpdateDialog = true },
-                                onRequestSoftReboot = { showSoftRebootConfirm = true },
                             )
 
                             MainTab.LOGS -> LogsTab(state = state)
@@ -321,15 +293,7 @@ fun MainScreen(
                                 onRequestRepair = { showRepairDialog = true },
                                 onShowPairingHelp = { showPairingHelp = true },
                                 onOpenPermissionsGuide = { showPermissionsGuide = true },
-                                onRequestNotifPermission = {
-                                    if (!state.notificationsAllowed) {
-                                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                    } else {
-                                        vm.openNotificationSettings()
-                                    }
-                                },
                                 onOpenUpdateDialog = { showUpdateDialog = true },
-                                onRequestSoftReboot = { showSoftRebootConfirm = true },
                             )
                         }
                     }
@@ -373,7 +337,6 @@ private fun HomeTab(
     onShowPairingHelp: () -> Unit,
     onOpenPermissionsGuide: () -> Unit,
     onOpenUpdateDialog: () -> Unit,
-    onRequestSoftReboot: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
@@ -494,7 +457,6 @@ private fun HomeTab(
                     darkTheme = darkTheme,
                     compact = compact,
                     icon = when {
-                        state.softRebooting -> PuddingIcon.Refresh
                         stage == Stage.DONE -> PuddingIcon.Check
                         stage == Stage.READY && state.needsReboot -> PuddingIcon.Warn
                         else -> PuddingIcon.Power
@@ -510,7 +472,7 @@ private fun HomeTab(
                 Spacer(Modifier.height(if (compact) 10.dp else 22.dp))
 
                 AnimatedContent(
-                    targetState = listOf(stage, state.needsReboot, state.managerPhase != null, state.softRebooting),
+                    targetState = listOf(stage, state.needsReboot, state.managerPhase != null),
                     transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) },
                     label = "orbCaption",
                 ) {
@@ -520,12 +482,12 @@ private fun HomeTab(
                         verticalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 6.dp),
                     ) {
                         Text(
-                            homeTitle(stage, state.needsReboot, state.managerPhase != null, state.softRebooting, state.pairingStatus),
+                            homeTitle(stage, state.needsReboot, state.managerPhase != null, state.pairingStatus),
                             style = if (compact) type.titleMedium else type.titleLarge,
                             textAlign = TextAlign.Center,
                         )
                         Text(
-                            homeDesc(stage, state.needsReboot, state.managerPhase != null, state.softRebooting, state.pairingStatus, state.phase, state.managerPhase, state.outcome, state.device.wirelessDebuggingEnabled),
+                            homeDesc(stage, state.needsReboot, state.managerPhase != null, state.pairingStatus, state.phase, state.managerPhase, state.outcome, state.device.wirelessDebuggingEnabled),
                             style = if (compact) type.bodySmall else type.bodyMedium,
                             color = colors.onSurfaceVariant,
                             textAlign = TextAlign.Center,
@@ -554,45 +516,6 @@ private fun HomeTab(
                     ) {
                         InlineChipAction("打开无线调试", colors.primary) { vm.openDeveloperOptions() }
                         InlineChipAction("重新配对", colors.onSurfaceVariant, onClick = onPairClick)
-                    }
-
-                    stage == Stage.DONE -> Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        if (!veryCompact) {
-                            val chips = buildHomeChips(state)
-                            if (chips.isNotEmpty()) {
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    chips.forEach { (label, highlight) ->
-                                        Surface(
-                                            shape = CircleShape,
-                                            color = colors.surface,
-                                            border = BorderStroke(
-                                                1.dp,
-                                                if (highlight) semanticAccent.copy(alpha = 0.35f) else colors.outlineVariant,
-                                            ),
-                                        ) {
-                                            Text(
-                                                label,
-                                                Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                                style = type.labelMedium,
-                                                color = if (highlight) semanticAccent else colors.onSurfaceVariant,
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        InlineChipAction(
-                            label = "软重启（使框架生效）",
-                            tint = colors.primary,
-                            icon = PuddingIcon.Refresh,
-                            onClick = onRequestSoftReboot,
-                        )
                     }
 
                     else -> if (!veryCompact) {
@@ -1355,9 +1278,7 @@ private fun SettingsTab(
     onRequestRepair: () -> Unit,
     onShowPairingHelp: () -> Unit,
     onOpenPermissionsGuide: () -> Unit,
-    onRequestNotifPermission: () -> Unit,
     onOpenUpdateDialog: () -> Unit,
-    onRequestSoftReboot: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
@@ -1409,7 +1330,7 @@ private fun SettingsTab(
             SettingsSwitchRow(
                 icon = PuddingIcon.Bell,
                 title = "小米超级岛 / 实时更新",
-                subtitle = "配对与获取 Root 期间在超级岛显示实时胶囊进度",
+                subtitle = "获取 Root 期间在超级岛与状态栏显示实时进度",
                 checked = state.liveIslandEnabled,
                 onCheckedChange = { vm.setLiveIslandEnabled(it) },
             )
@@ -1496,18 +1417,9 @@ private fun SettingsTab(
             )
             SettingsDivider()
             SettingsRow(
-                icon = PuddingIcon.Bell,
-                title = "通知权限与配对样式",
-                subtitle = "配对码在通知栏输入，HyperOS 需原生通知样式",
-                trailingText = if (state.notificationsAllowed) "已授权" else "未开启",
-                trailingColor = if (state.notificationsAllowed) colors.tertiary else colors.error,
-                onClick = onRequestNotifPermission,
-            )
-            SettingsDivider()
-            SettingsRow(
                 icon = PuddingIcon.Info,
                 title = "配对步骤指南",
-                subtitle = "查看四步配对与通知设置说明",
+                subtitle = "查看分屏 / 小窗九键与通知栏配对说明",
                 onClick = onShowPairingHelp,
             )
         }
@@ -1533,13 +1445,6 @@ private fun SettingsTab(
                 title = if (state.device.managerInstalled) "下载 / 更新官方管理器" else "下载并安装管理器",
                 subtitle = state.managerPhase ?: "从 tiann/KernelSU 官方最新 Release 下载校验",
                 onClick = { vm.installManager(forceUpdate = true) },
-            )
-            SettingsDivider()
-            SettingsRow(
-                icon = PuddingIcon.Refresh,
-                title = "软重启（重启系统框架）",
-                subtitle = "仅重启 zygote，保留本次临时 Root 并使模块生效",
-                onClick = onRequestSoftReboot,
             )
             if (state.managerPhase != null) {
                 Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
@@ -1869,13 +1774,13 @@ private fun PairingHelpDialog(
                 StepRow(1, "点「开始配对」，自动跳到开发者选项的「无线调试」")
                 StepRow(2, "确认开关已打开，再点「无线调试」这一行进入详情")
                 StepRow(3, "选「使用配对码配对设备」，保持配对码弹窗不要关闭")
-                StepRow(4, "在弹出的悬浮通知或下拉通知栏里输入六位配对码", highlight = portFound)
+                StepRow(4, "在分屏 / 小窗中用应用内九键直接输入 6 位配对码，或在通知栏回复", highlight = portFound)
                 Surface(
                     shape = MaterialTheme.shapes.small,
                     color = colors.surfaceContainerHigh,
                 ) {
                     Text(
-                        "HyperOS 免长按提示：在本应用通知设置中打开「悬浮通知」，发现端口会直接顶部弹出输入框；若仍被折叠，可在「设置 → 通知与状态栏 → 通知显示设置」临时切换为「原生样式」。",
+                        "推荐方式：将布丁 Root 设为小窗或与「设置」上下分屏，发现配对端口后主界面会自动切出内置九宫格数字键盘，单手点按 6 位即可自动完成配对；全屏使用时也可在通知栏直接输入。",
                         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
                         style = type.bodySmall,
                         color = colors.onSurfaceVariant,
@@ -1927,13 +1832,13 @@ private fun PermissionsGuideDialog(
             ) {
                 PermissionGuideItem(
                     title = "通知权限（必需）",
-                    desc = "配对码输入与实时进度通知；建议顺手打开「悬浮通知」免长按输入",
+                    desc = "用于全屏配对时通知栏输入配对码，以及 Root 执行进度通知",
                     granted = permissions.notificationsAllowed,
                     onClick = onRequestNotifications,
                 )
                 PermissionGuideItem(
                     title = "小米超级岛 / 实时更新",
-                    desc = "允许实时更新后，配对与加载模块进度将直接显示在超级岛胶囊",
+                    desc = "允许实时更新后，获取 Root 的加载与加冕进度将直接显示在超级岛胶囊",
                     granted = permissions.liveIslandAllowed,
                     onClick = onOpenPromoted,
                 )
@@ -1959,12 +1864,12 @@ private fun PermissionsGuideDialog(
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         Text(
-                            "HyperOS 通知输入提示",
+                            "HyperOS 配对输入建议",
                             style = type.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                             color = colors.onSurface,
                         )
                         Text(
-                            "小米样式通知默认会折叠操作按钮。点下方「悬浮通知」开启横幅弹出，发现配对端口时可直接点击输入；或到系统「通知显示设置」切换为「原生样式」。",
+                            "推荐将布丁 Root 切为小窗或与「设置」分屏，发现端口后可直接用应用内置九键输入配对码；若全屏使用，可点下方「悬浮通知」开启横幅输入。",
                             style = type.bodySmall,
                             color = colors.onSurfaceVariant,
                         )
@@ -2134,11 +2039,7 @@ private fun stageStatusLabel(state: MainViewModel.UiState): String = when (state
     Stage.PAIR_REQUIRED -> "待配对"
     Stage.PAIRING -> "配对中"
     Stage.MANAGER_REQUIRED -> "待安装"
-    Stage.RUNNING -> when {
-        state.softRebooting -> "软重启中"
-        state.managerPhase != null -> "安装中"
-        else -> "执行中"
-    }
+    Stage.RUNNING -> if (state.managerPhase != null) "安装中" else "执行中"
     Stage.READY -> if (state.needsReboot) "需重启" else "就绪"
     Stage.DONE -> "已 Root"
 }
@@ -2148,10 +2049,10 @@ private fun orbMainLabel(state: MainViewModel.UiState): String = when (state.sta
     Stage.PAIR_REQUIRED -> if (state.notificationsAllowed) "开始配对" else "授权通知"
     Stage.PAIRING -> if (state.pairingStatus is PairingStatus.PortFound) "填配对码" else "等待端口"
     Stage.MANAGER_REQUIRED -> "安装管理器"
-    Stage.RUNNING -> when {
-        state.softRebooting -> "软重启中"
-        state.managerPhase != null -> state.progress?.let { "${(it * 100).toInt()}%" } ?: "下载中"
-        else -> formatElapsed(state.elapsedSeconds)
+    Stage.RUNNING -> if (state.managerPhase != null) {
+        state.progress?.let { "${(it * 100).toInt()}%" } ?: "下载中"
+    } else {
+        formatElapsed(state.elapsedSeconds)
     }
     Stage.READY -> if (state.needsReboot) "请先重启" else "获取 Root"
     Stage.DONE -> "已生效"
@@ -2160,13 +2061,9 @@ private fun orbMainLabel(state: MainViewModel.UiState): String = when (state.sta
 private fun orbSubLabel(state: MainViewModel.UiState): String = when (state.stage) {
     Stage.WIRELESS_OFF -> "步骤 1 / 3"
     Stage.PAIR_REQUIRED -> "步骤 2 / 3"
-    Stage.PAIRING -> if (state.pairingStatus is PairingStatus.PortFound) "下拉通知栏" else "点此回设置"
+    Stage.PAIRING -> if (state.pairingStatus is PairingStatus.PortFound) "输入六位码" else "点此回设置"
     Stage.MANAGER_REQUIRED -> "步骤 3 / 3"
-    Stage.RUNNING -> when {
-        state.softRebooting -> "请稍候"
-        state.managerPhase != null -> "KernelSU"
-        else -> "加载模块中"
-    }
+    Stage.RUNNING -> if (state.managerPhase != null) "KernelSU" else "加载模块中"
     Stage.READY -> if (state.needsReboot) "查看日志" else "点击启动"
     Stage.DONE -> "打开管理器"
 }
@@ -2175,7 +2072,6 @@ private fun homeTitle(
     stage: Stage,
     needsReboot: Boolean,
     managerBusy: Boolean,
-    softRebooting: Boolean,
     pairingStatus: PairingStatus,
 ): String = when (stage) {
     Stage.WIRELESS_OFF -> "先打开无线调试"
@@ -2186,11 +2082,7 @@ private fun homeTitle(
         else -> "等待配对端口"
     }
     Stage.MANAGER_REQUIRED -> "安装 KernelSU 管理器"
-    Stage.RUNNING -> when {
-        softRebooting -> "正在执行软重启"
-        managerBusy -> "正在安装管理器"
-        else -> "正在获取临时 Root"
-    }
+    Stage.RUNNING -> if (managerBusy) "正在安装管理器" else "正在获取临时 Root"
     Stage.READY -> if (needsReboot) "请先重启手机" else "一键获取临时 Root"
     Stage.DONE -> "Root 权限已生效"
 }
@@ -2199,7 +2091,6 @@ private fun homeDesc(
     stage: Stage,
     needsReboot: Boolean,
     managerBusy: Boolean,
-    softRebooting: Boolean,
     pairingStatus: PairingStatus,
     phase: String?,
     managerPhase: String?,
@@ -2207,17 +2098,17 @@ private fun homeDesc(
     wifiEnabled: Boolean,
 ): String = when (stage) {
     Stage.WIRELESS_OFF -> "前往开发者选项打开「无线调试」，开启后此处会自动进入下一步。"
-    Stage.PAIR_REQUIRED -> "首次使用配对一次即可；保持设置弹窗打开，下拉通知栏输入配对码。"
+    Stage.PAIR_REQUIRED -> "首次使用配对一次即可；推荐小窗/分屏打开设置，发现端口后用九键直接输入。"
     Stage.PAIRING -> when (pairingStatus) {
-        is PairingStatus.PortFound -> "端口 ${pairingStatus.port} 已就绪，请立刻下拉通知栏填入六位配对码。"
+        is PairingStatus.PortFound -> "端口 ${pairingStatus.port} 已就绪，请填入六位配对码完成配对。"
         is PairingStatus.Working -> "正在与本机建立无线调试信任，请稍候…"
         else -> "请在设置里点击「使用配对码配对设备」，并保持对话框打开。"
     }
     Stage.MANAGER_REQUIRED -> "从 KernelSU 官方最新 Release 下载并校验安装包，需要联网。"
-    Stage.RUNNING -> when {
-        softRebooting -> "正在重启 Android 系统框架（zygote），约 5–10 秒后恢复，本次 Root 权限将保留。"
-        managerBusy -> managerPhase ?: "正在下载并校验安装包，完成后拉起系统安装器。"
-        else -> phase ?: "正在执行脚本，请保持应用在前台。"
+    Stage.RUNNING -> if (managerBusy) {
+        managerPhase ?: "正在下载并校验安装包，完成后拉起系统安装器。"
+    } else {
+        phase ?: "正在执行脚本，请保持应用在前台。"
     }
     Stage.READY -> when {
         needsReboot -> "每次开机仅允许加载一次模块，切勿强杀后台进程，直接重启手机。"

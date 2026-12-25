@@ -1,6 +1,6 @@
 810cefa03e9751a27579f0ec9c31fbf063cf2e95a74182deb2ed70d318258838  .github/workflows/build-app.yml
 b15a3628ff5b192e2fe7c121325b416100e43dc571ff6170db7c9cfc4eb54bef  .gitignore
-ef9a485d11c15d68b217eff907d218d6e87c289970642764f05608b46756ea2a  README.md
+78e7cec358b5ef0693bc09930ef31f9b45e8b52e189578d6fc2aad6e5c4369d6  README.md
 5f66addc74e19de3baf489e5312335fe1befbfce05fe3c862ed1875c20a8b633  app/.gitignore
 7519f36ce0a301017e56814aac48e01ed188029bf1e50e021327182a49acf849  app/app/build.gradle.kts
 a9223366593f1967a44eef7176388ccd43df0a08cc31ef2bf26e3c52e7fc8f16  app/app/src/main/AndroidManifest.xml
@@ -19,9 +19,9 @@ f5cabcfb45faad4df2aa57e88053be9f6c7e0dcb70b41e9c21d117481816b4dd  app/app/src/ma
 28a38cfee299082df930f7a35f795bdb7148a425488bc1458989e644e62d93cd  app/app/src/main/java/dev/arborsm/puddingroot/manager/ManagerRelease.kt
 af0196115a5c5762a2c9672b4213311d4997f9e112d86ed440996c67e30b2d5d  app/app/src/main/java/dev/arborsm/puddingroot/notify/LiveIsland.kt
 f9fc3caa95026d014b36f843e0380979431ec2e785c661c87b750282f749b73e  app/app/src/main/java/dev/arborsm/puddingroot/pairing/PairingService.kt
-ce2b08d685c624085574be4a7150e3954adcae163a5380fdcecfa3922f8b8628  app/app/src/main/java/dev/arborsm/puddingroot/root/RootEngine.kt
-d7a81620109de9ea59971df9f8c210cbdbed7f230de17575996eeed299a7d478  app/app/src/main/java/dev/arborsm/puddingroot/ui/MainScreen.kt
-6570c240aa98fd250e527100210e334d9f5f3b3a3f55e1dfa838f9efa3efd458  app/app/src/main/java/dev/arborsm/puddingroot/ui/MainViewModel.kt
+2f085a1e73ba5c289e4c4ef11f3e168bac2aefe72d62b619475c6363d968d05b  app/app/src/main/java/dev/arborsm/puddingroot/root/RootEngine.kt
+7b0bf049d21bc9ca72e48df59f397815b844514a7fdd0039dfaca0618d66f485  app/app/src/main/java/dev/arborsm/puddingroot/ui/MainScreen.kt
+b0372e926081520309380763a73db3c6b7f1c9e2526dd071deca47c9cf06991f  app/app/src/main/java/dev/arborsm/puddingroot/ui/MainViewModel.kt
 6f81bbbf0a41f27dad3c4fc79c7977caa26fda92f007099e7d5cd478fe4c2121  app/app/src/main/java/dev/arborsm/puddingroot/ui/Status.kt
 7d1205d23887a87f0982897349118357a5765b53d6646079c33aab069eafe889  app/app/src/main/java/dev/arborsm/puddingroot/update/AppUpdate.kt
 81b3b3c2f29ba1c48dbbd2c0155f416f103f9256363def618830026afa1dc611  app/app/src/main/java/studio/pudding/ui/PuddingComponents.kt
@@ -48,6 +48,7 @@ f33c4b1bef9b1b1c95d1ceceafb3f3f48d710111691144b9a671b59f5773f5c2  app/settings.g
 9bcaf3d1aeef89421f453625c2b4d7812cc5d552f7f054353b99ed1cbcf12a07  device/cve98260-app/syms.txt
 0c22ac14da49ca815c4f483c35af58e1105b3efd6a912eeb9fb4129dd7b6f5e7  device/pudding-root.sh
 8c5f293b201d813ebfbfcadcbd481ae3ae024c65812711d67b830e53065fe345  device/timer-pudding
+a03e69f7d2fc938c16cb81253030bf070601894e7770f7d9b0006c055d2264d2  docs/cli-and-internals.md
 071a84a1e273432211f31226f082a8c66ccfa4fe3cb57d6535525bb7b9dfe19d  source/build.bat
 31c01b36a16e41f7ca1e84750c0661876b4aeb781ac64a8778e98fd23c11fefb  source/ko_patch.c
 71ac3fe48ff136966e55e1e8b86569134b4f58789dcecb003ae1206b267188d9  source/profile.conf

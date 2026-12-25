@@ -84,14 +84,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val liveIslandEnabled: Boolean = true,
         val autoCheckUpdates: Boolean = true,
         val themeMode: ThemeMode = ThemeMode.SYSTEM,
-        /** 软重启执行中状态。 */
-        val softRebooting: Boolean = false,
         /** 应用自更新状态。 */
         val updateState: UpdateState = UpdateState.Idle,
     ) {
         val pairing: Boolean get() = pairingStatus.active
         val running: Boolean get() = phase != null
-        val busy: Boolean get() = running || managerPhase != null || softRebooting
+        val busy: Boolean get() = running || managerPhase != null
         val needsReboot: Boolean
             get() = (outcome as? RootEngine.Outcome.ScriptFailed)
                 ?.let { RootEngine.needsReboot(it.rc, log) } == true
@@ -503,29 +501,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun openPromotedNotificationSettings() = Status.openPromotedNotificationSettings(getApplication())
     fun openBackgroundStartSettings() = Status.openBackgroundStartSettings(getApplication())
     fun openUnknownAppSourcesSettings() = Status.openUnknownAppSourcesSettings(getApplication())
-
-    /** 软重启 Android 系统框架（zygote），保留当前开机获取的临时 root。 */
-    fun softReboot() {
-        if (_state.value.busy) return
-        probeJob?.cancel()
-        _state.update {
-            it.copy(
-                softRebooting = true,
-                message = null,
-            )
-        }
-        viewModelScope.launch {
-            when (val res = engine.softReboot()) {
-                is RootEngine.SoftRebootResult.Triggered -> {
-                    delay(4_000)
-                    _state.update { it.copy(softRebooting = false) }
-                }
-                is RootEngine.SoftRebootResult.Failed -> {
-                    _state.update { it.copy(softRebooting = false, message = res.reason) }
-                }
-            }
-        }
-    }
 
     private fun isSavedInCurrentKernelBoot(): Boolean {
         val hasSavedToken = prefs.contains(KEY_LAST_BOOT_ELAPSED) && prefs.contains(KEY_LAST_BOOT_EPOCH)
