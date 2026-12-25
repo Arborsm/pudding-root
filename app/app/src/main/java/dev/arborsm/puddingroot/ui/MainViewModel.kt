@@ -75,14 +75,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         /** 用户偏好设置。 */
         val keepScreenOn: Boolean = true,
         val autoOpenManager: Boolean = false,
+        val promptSoftReboot: Boolean = true,
         val autoCheckUpdates: Boolean = true,
         val themeMode: ThemeMode = ThemeMode.SYSTEM,
+        /** 软重启状态与非首次安装弹窗。 */
+        val softRebooting: Boolean = false,
+        val showSoftRebootPrompt: Boolean = false,
         /** 应用自更新状态。 */
         val updateState: UpdateState = UpdateState.Idle,
     ) {
         val pairing: Boolean get() = pairingStatus.active
         val running: Boolean get() = phase != null
-        val busy: Boolean get() = running || managerPhase != null
+        val busy: Boolean get() = running || managerPhase != null || softRebooting
         val needsReboot: Boolean
             get() = (outcome as? RootEngine.Outcome.ScriptFailed)
                 ?.let { RootEngine.needsReboot(it.rc, log) } == true
@@ -105,6 +109,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
     private val engine = RootEngine(app)
     private val bootCount = Status.bootCount(app)
+    private var installedManagerThisSession = false
     private val savedThisBoot = prefs.getInt(KEY_LAST_BOOT, Int.MIN_VALUE) == bootCount
     private val savedLog = if (savedThisBoot) {
         prefs.getString(KEY_LAST_LOG, null)?.split('\n')?.filter { it.isNotEmpty() }.orEmpty()
@@ -124,6 +129,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             outcome = if (savedThisBoot) decodeOutcome(prefs.getString(KEY_LAST_OUTCOME, null), savedLog) else null,
             keepScreenOn = prefs.getBoolean(KEY_PREF_KEEP_SCREEN_ON, true),
             autoOpenManager = prefs.getBoolean(KEY_PREF_AUTO_OPEN_MANAGER, false),
+            promptSoftReboot = prefs.getBoolean(KEY_PREF_PROMPT_SOFT_REBOOT, true),
             autoCheckUpdates = prefs.getBoolean(KEY_PREF_AUTO_CHECK_UPDATES, true),
             themeMode = runCatching {
                 ThemeMode.valueOf(prefs.getString(KEY_PREF_THEME_MODE, ThemeMode.SYSTEM.name) ?: ThemeMode.SYSTEM.name)
@@ -268,6 +274,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     PairingState.clear(ctx)
                     hint = "配对已失效（撤销过调试授权会清掉配对），请重新配对。"
                 }
+                val hadRootedBefore = prefs.getBoolean(KEY_HAS_ROOTED_BEFORE, false)
+                val isFirstInstallFlow = installedManagerThisSession && !hadRootedBefore
+                val shouldPromptSoftReboot = outcome is RootEngine.Outcome.Success &&
+                    !isFirstInstallFlow &&
+                    _state.value.promptSoftReboot
+                if (outcome is RootEngine.Outcome.Success) {
+                    prefs.edit().putBoolean(KEY_HAS_ROOTED_BEFORE, true).apply()
+                }
                 val kept = _state.value.log.takeLast(KEEP_LOG_LINES)
                 _state.update {
                     it.copy(
@@ -276,6 +290,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         outcome = outcome,
                         message = hint,
                         log = kept,
+                        showSoftRebootPrompt = shouldPromptSoftReboot,
                     )
                 }
                 prefs.edit()
@@ -284,7 +299,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     .putInt(KEY_LAST_BOOT, bootCount)
                     .apply()
                 refresh()
-                if (outcome is RootEngine.Outcome.Success && _state.value.autoOpenManager) {
+                if (outcome is RootEngine.Outcome.Success && !shouldPromptSoftReboot && _state.value.autoOpenManager) {
                     openManager()
                 }
             } finally {
@@ -372,6 +387,39 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun setAutoOpenManager(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_PREF_AUTO_OPEN_MANAGER, enabled).apply()
         _state.update { it.copy(autoOpenManager = enabled) }
+    }
+
+    fun setPromptSoftReboot(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_PREF_PROMPT_SOFT_REBOOT, enabled).apply()
+        _state.update { it.copy(promptSoftReboot = enabled) }
+    }
+
+    fun dismissSoftRebootPrompt() {
+        _state.update { it.copy(showSoftRebootPrompt = false) }
+    }
+
+    /** 软重启 Android 系统框架（zygote），保留当前开机获取的临时 root。 */
+    fun softReboot() {
+        if (_state.value.busy) return
+        _state.update {
+            it.copy(
+                softRebooting = true,
+                showSoftRebootPrompt = false,
+                message = null,
+            )
+        }
+        viewModelScope.launch {
+            when (val res = engine.softReboot()) {
+                is RootEngine.SoftRebootResult.Triggered -> {
+                    // zygote 重启过程中应用通常会被系统回收；若未立刻回收则给个温和恢复兜底
+                    delay(4_000)
+                    _state.update { it.copy(softRebooting = false) }
+                }
+                is RootEngine.SoftRebootResult.Failed -> {
+                    _state.update { it.copy(softRebooting = false, message = res.reason) }
+                }
+            }
+        }
     }
 
     fun setAutoCheckUpdates(enabled: Boolean) {
@@ -466,6 +514,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             refresh()
             return
         }
+        if (!_state.value.device.managerInstalled) {
+            installedManagerThisSession = true
+        }
         _state.update { it.copy(managerPhase = "获取最新发行版", progress = null, message = null) }
         viewModelScope.launch {
             val error = runCatching {
@@ -510,8 +561,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         private const val KEY_LAST_BOOT = "last_boot"
         private const val KEY_PREF_KEEP_SCREEN_ON = "pref_keep_screen_on"
         private const val KEY_PREF_AUTO_OPEN_MANAGER = "pref_auto_open_manager"
+        private const val KEY_PREF_PROMPT_SOFT_REBOOT = "pref_prompt_soft_reboot"
         private const val KEY_PREF_AUTO_CHECK_UPDATES = "pref_auto_check_updates"
         private const val KEY_PREF_THEME_MODE = "pref_theme_mode"
+        private const val KEY_HAS_ROOTED_BEFORE = "has_rooted_before"
         private const val KEEP_LOG_LINES = 400
 
         private fun parseScriptPhase(line: String): String? = when {

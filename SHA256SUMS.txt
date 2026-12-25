@@ -18,13 +18,13 @@ f5cabcfb45faad4df2aa57e88053be9f6c7e0dcb70b41e9c21d117481816b4dd  app/app/src/ma
 9cc5d0873b1f2a413b3739a2ce0422067b16263e4e9dcec2f73f07bcc31f42a1  app/app/src/main/java/dev/arborsm/puddingroot/adb/ShellSession.kt
 28a38cfee299082df930f7a35f795bdb7148a425488bc1458989e644e62d93cd  app/app/src/main/java/dev/arborsm/puddingroot/manager/ManagerRelease.kt
 ccae5791964fec0b701f88574c760fe1dd9c8acc8d32c7dc6f2ee6615c9681f4  app/app/src/main/java/dev/arborsm/puddingroot/pairing/PairingService.kt
-2f085a1e73ba5c289e4c4ef11f3e168bac2aefe72d62b619475c6363d968d05b  app/app/src/main/java/dev/arborsm/puddingroot/root/RootEngine.kt
-3090efbfecb4dc0f1b7f59449d83736228f14b3c4762b214408eb19d126df1a1  app/app/src/main/java/dev/arborsm/puddingroot/ui/MainScreen.kt
-b4e0821d6be129fe87e6fac1e617b546be5fcffa1aa21777d5dc6172c1611a51  app/app/src/main/java/dev/arborsm/puddingroot/ui/MainViewModel.kt
+ce2b08d685c624085574be4a7150e3954adcae163a5380fdcecfa3922f8b8628  app/app/src/main/java/dev/arborsm/puddingroot/root/RootEngine.kt
+0f619ab05e3bea555ebd5ec34d0cc01195b48fe918715f1fcf9e69228a20fb58  app/app/src/main/java/dev/arborsm/puddingroot/ui/MainScreen.kt
+c23ff5bb9c2168c370fe510ba54660754cfe8c20d0450107757ddb4cd6852a59  app/app/src/main/java/dev/arborsm/puddingroot/ui/MainViewModel.kt
 e5d3784ad9ccf5e64ce11c7b9896fedc8c03d90f84f2d2ab3583f86073056417  app/app/src/main/java/dev/arborsm/puddingroot/ui/Status.kt
 7d1205d23887a87f0982897349118357a5765b53d6646079c33aab069eafe889  app/app/src/main/java/dev/arborsm/puddingroot/update/AppUpdate.kt
 81b3b3c2f29ba1c48dbbd2c0155f416f103f9256363def618830026afa1dc611  app/app/src/main/java/studio/pudding/ui/PuddingComponents.kt
-e12423e131a112bb7538a91cc69597c2867be32cb38387f3ae789b2a0f736517  app/app/src/main/java/studio/pudding/ui/PuddingIcons.kt
+f8f6c7d74d0d32df9f96fbb0858f2e3ff2ff9b13b732b6cbb7649f1f378060b3  app/app/src/main/java/studio/pudding/ui/PuddingIcons.kt
 0f3b52065346af79fc84ee733ceeff72f02cf433e5be530687eecd573f4b2694  app/app/src/main/java/studio/pudding/ui/PuddingTheme.kt
 a141a6371ee332b0a87709d62e5db999b2cf2f9d17339efe5faaa5fb31b5930e  app/app/src/main/res/values-night/colors.xml
 8863ecb9837e0b252f75f3480788f22a9b07db4ae87d6dc0fbd364570d31de31  app/app/src/main/res/values/colors.xml

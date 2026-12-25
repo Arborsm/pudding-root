@@ -37,6 +37,11 @@ class RootEngine(context: Context) {
         enum class Reason { NOT_RUNNING, UNPAIRED, TIMEOUT, IO }
     }
 
+    sealed interface SoftRebootResult {
+        data object Triggered : SoftRebootResult
+        data class Failed(val reason: String) : SoftRebootResult
+    }
+
     private val adb = LocalAdb(context)
     private val assets: AssetManager = context.assets
     private val log = ArrayList<String>()
@@ -95,6 +100,58 @@ class RootEngine(context: Context) {
         }
     }
 
+    /**
+     * 执行软重启（重启 zygote / Android 系统框架），保留内存中的 KernelSU 模块与临时 root。
+     *
+     * 优先走无线调试 uid 2000 shell 调 `su -c 'setprop ctl.restart zygote'`（无需给本应用单独授权 root）；
+     * 若无线调试未开，则尝试直接执行 `su` 兜底。
+     */
+    suspend fun softReboot(): SoftRebootResult {
+        if (busy) return SoftRebootResult.Failed("当前有任务正在执行，请稍后再试")
+        busy = true
+        try {
+            return withContext(Dispatchers.IO) {
+                // 1) 首选本机无线调试通道（与 pudding-root.sh 保持一致）
+                val adbError = runCatching {
+                    adb.discoverAndConnect(SOFT_REBOOT_CONNECT_MS) {}
+                    val shell = ShellSession(adb)
+                    val idOut = shell.run("su -c id 2>/dev/null", 5_000).out
+                    if (!idOut.contains("uid=0(root)")) {
+                        return@withContext SoftRebootResult.Failed("当前未检测到可用 root 权限，请先获取临时 root")
+                    }
+                    // zygote 重启过程中连接可能立刻断开，属于正常现象
+                    runCatching {
+                        shell.exec("su -c 'setprop ctl.restart zygote'", 6_000) {}
+                    }
+                    return@withContext SoftRebootResult.Triggered
+                }.exceptionOrNull()
+
+                // 2) 无线调试不可用时尝试直接调用 su 兜底（需已在 KernelSU 管理器中授权）
+                val directOk = runCatching {
+                    val check = ProcessBuilder("su", "-c", "id").redirectErrorStream(true).start()
+                    val out = check.inputStream.bufferedReader().readText()
+                    if (check.waitFor() == 0 && out.contains("uid=0(root)")) {
+                        ProcessBuilder("su", "-c", "setprop ctl.restart zygote").start()
+                        true
+                    } else {
+                        false
+                    }
+                }.getOrDefault(false)
+                if (directOk) return@withContext SoftRebootResult.Triggered
+
+                val detail = when (adbError) {
+                    is AdbNotRunning -> "请先保持无线调试开启（或在管理器中授予本应用 root 权限）后再执行软重启"
+                    is AdbUnpaired -> "无线调试配对已失效，请重新配对后再试"
+                    else -> "无法执行软重启：${adbError?.message ?: "未获取到 root 权限"}"
+                }
+                SoftRebootResult.Failed(detail)
+            }
+        } finally {
+            busy = false
+            withContext(Dispatchers.IO) { runCatching { adb.disconnect() } }
+        }
+    }
+
     private fun runScript(shell: ShellSession, onStep: (Step) -> Unit): Outcome {
         val lines = ArrayList<String>()
         val rc = try {
@@ -116,6 +173,7 @@ class RootEngine(context: Context) {
     companion object {
         private const val TAG = "PuddingRoot"
         const val CONNECT_TIMEOUT_MS = 8_000L
+        const val SOFT_REBOOT_CONNECT_MS = 5_000L
         /** 脚本自己最多等 600 秒，再留 60 秒给加冕和验收。 */
         const val SCRIPT_TIMEOUT_MS = 660_000L
 
