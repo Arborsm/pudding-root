@@ -19,7 +19,6 @@
 | `device/cve98260-app/kernelsu-<ver>.ko.und` | 同上 | `644` | 该 LKM 的未定义符号清单（缓存；缺失时脚本会现场解析 LKM） |
 | `device/cve98260-app/ksud-<ver>` | 同上 | `755` | 与该 LKM 同版本的 `ksud`（APK 内 `lib/arm64-v8a/libksud.so`）。内核模块与 `ksud` 的 UAPI 版本必须一致 |
 | `device/cve98260-app/syms.txt` | `/data/local/tmp/cve98260-app/syms.txt` | `644` | 本机内核**完整** kallsyms（126,592 个符号，5.9 MB），从 `boot.img` 提取；与 KernelSU 版本无关 |
-| `tools/update-kernelsu.py` | 不需要部署 | — | PC 端：拉取最新 KernelSU 发行版并适配进仓库（见 §7） |
 | `source/*` | 不需要部署 | — | `timer_pudding.c`、`ko_patch.c`、`build.bat`、`profile.conf`、`pudding_profile.h` |
 | `SHA256SUMS.txt` | — | — | 本仓库跟踪文件的 SHA-256（构建产物、本机配置和按需下载的管理器 APK 除外） |
 
@@ -34,7 +33,6 @@
 - `~/.pudding_adb_port`：上次成功的无线调试端口缓存
 - `~/.pudding_auto_<boot_id>`：本 boot 是否已自动执行过
 - `~/pudding.log`：唯一日志，每次运行**覆盖**，只保留最新一次
-- `manager/KernelSU.apk`：在 PC 上运行 `tools/update-kernelsu.py` 时下载的本地副本，供 `adb install` 用；不入库
 
 ---
 
@@ -57,7 +55,7 @@
 | 应用 | 是否必需 | 说明 |
 |---|---|---|
 | Termux | 必需（Termux 路线） | 已验证版本：GitHub 签名 `v0.118.3` arm64-v8a；`~/.shortcuts/root.sh` 的 shebang 指向 `/data/data/com.termux/files/usr/bin/bash` |
-| KernelSU 管理器 | 必需 | 包名 `me.weishu.kernelsu`。PC 上运行 `tools/update-kernelsu.py` 后 `adb install manager/KernelSU.apk`。加载模块后脚本会强制重启它以拿到 `ksu_driver` fd（`CROWNED`） |
+| KernelSU 管理器 | 必需 | 包名 `me.weishu.kernelsu`。可从 `tiann/KernelSU` 官方 Release 下载安装，或在布丁 Root App 内一键安装并同步 LKM / `ksud`。加载模块后脚本会强制重启它以拿到 `ksu_driver` fd（`CROWNED`） |
 | Shizuku | 可选 | 仅在 adb 通道不可用时兜底。需要 `~/{rish,rish_shizuku.dex}`，运行时 `RISH_APPLICATION_ID=com.termux` |
 | Termux:Widget | 可选 | 用于把 `~/.shortcuts/root.sh` 放到桌面 |
 
@@ -106,10 +104,7 @@ adb shell chmod 755 /data/local/tmp/cve98260-app/ksud-*
 
 ### 3.2 安装管理器与初始化 `/data/adb/ksud`
 
-```sh
-python3 tools/update-kernelsu.py
-adb install -r manager/KernelSU.apk
-```
+从 `tiann/KernelSU` 官方 Release 安装最新版管理器 APK（或直接在布丁 Root App 内点「更新 KernelSU」一键完成管理器 + LKM + `ksud` 更新）。
 
 首次部署 `/data/adb/ksud`（已有则重启后仍保留，LKM 升级后 `pudding-root.sh` 会自动替换同版本并重跑 `install`）：
 
@@ -209,16 +204,13 @@ module     : kernelsu ... Live ... (O)
 
 ## 7. 升级 KernelSU LKM 与校验
 
-`syms.txt` 包含本机内核的完整 kallsyms，与 KernelSU 版本解耦。出新版本后在 PC 上运行：
+`syms.txt` 包含本机内核的完整 kallsyms，与 KernelSU 版本解耦。KernelSU 发布新版本后，直接在手机端 **布丁 Root → 设置 → 更新 KernelSU（模块与管理器）** 即可全自动完成：
 
-```sh
-python3 tools/update-kernelsu.py            # 拉取最新 release
-python3 tools/update-kernelsu.py v3.3.2     # 指定版本
-```
+1. 拉取官方最新 Release 的管理器 APK 与 `lkm-aarch64-android16-6.12_kernelsu.ko`；
+2. 从 APK 中提取同版本 `lib/arm64-v8a/libksud.so`；
+3. 在手机端解析 LKM 的 ELF64 未定义符号并与 `syms.txt` 完整核对，通过后缓存并在下次获取 Root 时自动部署；若新版引用了本内核缺失的符号则安全拦截，继续沿用旧版。
 
-脚本会从 GitHub 下载 `lkm-aarch64-android16-6.12_kernelsu.ko` 与官方 APK，提取 `libksud.so`，对照 `syms.txt` 校验全部未定义符号覆盖；通过后写入 `device/cve98260-app/kernelsu-<ver>.ko`、`.und`、`ksud-<ver>`，更新本地 `manager/KernelSU.apk`（不入库），并重算 `SHA256SUMS.txt`。若缺符号则直接报错且不写入任何文件。
-
-更新仓库文件后可通过以下命令校验完整性：
+仓库文件完整性可通过以下命令校验：
 
 ```sh
 sha256sum -c SHA256SUMS.txt

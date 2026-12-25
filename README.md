@@ -23,9 +23,10 @@
   - **小米超级岛 / 实时更新**：获取 Root 期间在超级岛与状态栏实时展示阶段进度与耗时。
   - **权限一站式引导**：应用内统一检测并直达通知、超级岛 / 实时更新、后台弹出界面、安装未知应用等权限页。
   - **软重启状态持久化**：基于内核 `boot_id` 识别同一次内核启动，在 KernelSU 管理器内软重启（重启 zygote）后回到应用仍能正确保留「已生效」状态与日志。
-- **自动更新与管理器安装**：
+- **自动更新与手机端一键升 KernelSU**：
   - 内置 GitHub Releases 应用自更新（自动比对版本号并校验 SHA-256）。
-  - 一键拉取并校验官方 `tiann/KernelSU` 管理器最新版本。
+  - 一键拉取官方 `tiann/KernelSU` 最新 Release，直接在手机端完成**管理器 APK + 同版本 LKM + `ksud`** 下载与 ELF64 内核符号覆盖校验，无需电脑。
+  - 支持 Root 生效后自动关闭无线调试开关。
 
 ---
 
@@ -95,8 +96,8 @@ gradle -p app :app:assembleRelease
 
 ---
 
-## 非 App 文档（命令行 / Termux / 源码 / LKM 升级）
+## 非 App 文档（命令行 / Termux / 源码）
 
-本仓库同时保留了完整的 Termux 命令行入口、Shizuku 兜底方案、设备端脚本说明、exploit C 源码编译方法以及 KernelSU LKM 升级工具，全部整理在独立文档中：
+本仓库同时保留了完整的 Termux 命令行入口、Shizuku 兜底方案、设备端脚本说明以及 exploit C 源码编译方法，全部整理在独立文档中：
 
 - **[命令行路线、底层原理与维护文档（docs/cli-and-internals.md）](docs/cli-and-internals.md)**

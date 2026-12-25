@@ -36,7 +36,6 @@ enum class PuddingIcon {
     Sun,
     Info,
     ChevronRight,
-    Refresh,
 }
 
 @Composable
@@ -66,7 +65,6 @@ fun PuddingGlyph(
             PuddingIcon.Sun -> drawSun(u, tint, stroke)
             PuddingIcon.Info -> drawInfo(u, tint, stroke)
             PuddingIcon.ChevronRight -> drawChevronRight(u, tint, stroke)
-            PuddingIcon.Refresh -> drawRefresh(u, tint, stroke)
         }
     }
 }
@@ -251,22 +249,4 @@ private fun DrawScope.drawChevronRight(u: Float, color: Color, stroke: Stroke) {
         lineTo(9.5f * u, 17.5f * u)
     }
     drawPath(path, color, style = stroke)
-}
-
-private fun DrawScope.drawRefresh(u: Float, color: Color, stroke: Stroke) {
-    drawArc(
-        color = color,
-        startAngle = -50f,
-        sweepAngle = 290f,
-        useCenter = false,
-        topLeft = Offset(4f * u, 4f * u),
-        size = Size(16f * u, 16f * u),
-        style = stroke,
-    )
-    val arrow = Path().apply {
-        moveTo(15.5f * u, 4.2f * u)
-        lineTo(19.2f * u, 5.2f * u)
-        lineTo(18.2f * u, 9f * u)
-    }
-    drawPath(arrow, color, style = stroke)
 }

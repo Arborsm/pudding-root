@@ -7,6 +7,7 @@ import dev.arborsm.puddingroot.adb.AdbUnpaired
 import dev.arborsm.puddingroot.adb.AssetDeployer
 import dev.arborsm.puddingroot.adb.LocalAdb
 import dev.arborsm.puddingroot.adb.ShellSession
+import dev.arborsm.puddingroot.manager.ManagerRelease
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.IOException
@@ -37,8 +38,9 @@ class RootEngine(context: Context) {
         enum class Reason { NOT_RUNNING, UNPAIRED, TIMEOUT, IO }
     }
 
-    private val adb = LocalAdb(context)
-    private val assets: AssetManager = context.assets
+    private val appContext = context.applicationContext
+    private val adb = LocalAdb(appContext)
+    private val assets: AssetManager = appContext.assets
     private val log = ArrayList<String>()
 
     /** 单个调用者独占引擎；同一时间只允许一次运行。 */
@@ -77,7 +79,7 @@ class RootEngine(context: Context) {
                 try {
                     // ShellSession 没有需要释放的资源：每条命令的流在内部已关闭
                     val shell = ShellSession(adb)
-                    AssetDeployer(assets, shell).deploy { p ->
+                    AssetDeployer(assets, shell, ManagerRelease.lkmOverrideDir(appContext)).deploy { p ->
                         onStep(Step.Deploying(p.name, p.skipped, p.index, p.total))
                     }
                     val outcome = runScript(shell, onStep)

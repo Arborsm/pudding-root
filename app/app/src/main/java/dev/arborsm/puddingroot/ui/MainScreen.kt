@@ -1441,8 +1441,9 @@ private fun SettingsTab(
             SettingsDivider()
             SettingsRow(
                 icon = PuddingIcon.Download,
-                title = if (state.device.managerInstalled) "更新管理器" else "安装管理器",
+                title = if (state.device.managerInstalled) "更新 KernelSU（模块与管理器）" else "安装 KernelSU",
                 subtitle = state.managerPhase,
+                trailingText = if (state.managerPhase == null) "LKM v${state.activeLkmVersion}" else null,
                 onClick = { vm.installManager(forceUpdate = true) },
             )
             if (state.managerPhase != null) {
@@ -1525,7 +1526,7 @@ private fun SettingsTab(
         }
 
         Text(
-            "Xiaomi 17 (pudding) · LKM v3.3.2 · ${BuildConfig.GITHUB_REPO}",
+            "Xiaomi 17 (pudding) · LKM v${state.activeLkmVersion} · ${BuildConfig.GITHUB_REPO}",
             Modifier
                 .fillMaxWidth()
                 .padding(top = 4.dp, bottom = 14.dp),
@@ -2075,9 +2076,9 @@ private fun buildHomeChips(state: MainViewModel.UiState): List<Pair<String, Bool
         if (isEmpty()) add("本次开机有效" to true)
     }
     Stage.READY -> if (state.needsReboot) {
-        listOf("安全保护已触发" to true, "请重启手机" to false)
+        listOf("请重启手机" to true)
     } else {
-        listOf("LKM v3.3.2" to false, "内存态 · 不写分区" to false)
+        listOf("LKM v${state.activeLkmVersion}" to false)
     }
     Stage.RUNNING -> buildList {
         if (state.keepScreenOn) add("防息屏已开" to false)

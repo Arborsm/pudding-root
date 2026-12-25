@@ -85,6 +85,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val liveIslandEnabled: Boolean = true,
         val autoCheckUpdates: Boolean = true,
         val themeMode: ThemeMode = ThemeMode.SYSTEM,
+        /** 当前实际会加载的 KernelSU LKM 版本（内置基线或手机端最新更新）。 */
+        val activeLkmVersion: String = "3.3.2",
         /** 应用自更新状态。 */
         val updateState: UpdateState = UpdateState.Idle,
     ) {
@@ -131,6 +133,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         UiState(
             log = savedLog,
             outcome = if (savedThisBoot) decodeOutcome(prefs.getString(KEY_LAST_OUTCOME, null), savedLog) else null,
+            activeLkmVersion = ManagerRelease.activeLkmVersion(app),
             keepScreenOn = prefs.getBoolean(KEY_PREF_KEEP_SCREEN_ON, true),
             autoOpenManager = prefs.getBoolean(KEY_PREF_AUTO_OPEN_MANAGER, false),
             autoDisableWireless = prefs.getBoolean(KEY_PREF_AUTO_DISABLE_WIRELESS, true),
@@ -209,6 +212,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 outcome = if (staleUnpaired) null else current.outcome,
                 notificationsAllowed = perms.notificationsAllowed,
                 permissions = perms,
+                activeLkmVersion = ManagerRelease.activeLkmVersion(ctx),
             )
         }
         if (device.wirelessDebuggingEnabled && paired && !_state.value.busy && !_state.value.pairing) {
@@ -608,7 +612,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         Status.openNotificationSettings(getApplication())
     }
 
-    /** 安装或更新 KernelSU 管理器：从官方最新发行版下载 APK，交给系统安装器确认。 */
+    /** 手机端一键更新 KernelSU：下载最新官方管理器 APK，并同步校验更新同版本 LKM 与 ksud。 */
     fun installManager(forceUpdate: Boolean = false) {
         if (_state.value.managerPhase != null || _state.value.running) return
         val ctx = getApplication<Application>()
@@ -616,24 +620,27 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             refresh()
             return
         }
-        _state.update { it.copy(managerPhase = "获取最新发行版", progress = null, message = null) }
+        _state.update { it.copy(managerPhase = "查询最新发行版", progress = null, message = null) }
         viewModelScope.launch {
+            var notice: String? = null
             val error = runCatching {
-                val apk = withContext(Dispatchers.IO) {
+                val res = withContext(Dispatchers.IO) {
                     ManagerRelease.download(ctx) { phase, progress ->
                         _state.update { it.copy(managerPhase = phase, progress = progress) }
                     }
                 }
-                launchInstaller(ctx, apk)
+                notice = res.notice
+                launchInstaller(ctx, res.apk)
             }.exceptionOrNull()
             error?.let { Log.w(TAG, "manager install failed", it) }
             _state.update {
                 it.copy(
                     managerPhase = null,
                     progress = null,
+                    activeLkmVersion = ManagerRelease.activeLkmVersion(ctx),
                     message = error?.let { e ->
-                        "无法安装 KernelSU 管理器：${e.message ?: e.javaClass.simpleName}"
-                    },
+                        "更新 KernelSU 失败：${e.message ?: e.javaClass.simpleName}"
+                    } ?: notice,
                 )
             }
         }
